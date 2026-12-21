@@ -7,8 +7,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Pins the Kotlin engine port to the prototype engine.js outputs:
- * the 10 handover test vectors plus the device vector 1006x601 @ nav 32.
+ * Pins the Kotlin engine port to the reference the layout spec outputs:
+ * the 10 spec test vectors plus the device vector 1006x601 @ nav 32.
  */
 class BoardEngineTest {
 
@@ -34,7 +34,7 @@ class BoardEngineTest {
     )
 
     @Test
-    fun matchesPrototypeVectors() {
+    fun matchesReferenceVectors() {
         for (v in vectors) {
             val r = BoardEngine.layout(v.w, v.h, v.nav)
             assertEquals("${v.name} shelf", v.shelf, r.shelf)

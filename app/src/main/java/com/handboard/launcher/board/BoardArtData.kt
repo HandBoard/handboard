@@ -1,7 +1,7 @@
 package com.handboard.launcher.board
 
-// Generated from the prototype art.js — Phosphor icons (MIT, 256 grid) + the 52-app APPS map.
-// Do not hand-edit; regenerate from reference/bundle/.../art.js.
+// Generated from the Board spec — Phosphor icons (MIT, 256 grid) + the 52-app APPS map.
+// Do not hand-edit; regenerate from reference/bundle/.../the spec.
 
 object BoardArtData {
     val ICONS: Map<String, String> = mapOf(

@@ -20,12 +20,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.max
 
-/** Board "Index": the all-apps window with a Chicago search field and a grid of Board tiles. */
+/** Board "Index": the all-apps window with a pixel search field and a grid of Board tiles. */
 class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d)
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
+    private val uiFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val case get() = BoardTheme.case
     private val ink get() = BoardTheme.ink
     private val paper get() = BoardTheme.paper
@@ -61,7 +61,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         // search field: inset recessed field with a magnifier glyph
         val search = EditText(act)
         search.hint = "Search"
-        search.typeface = chicago; search.textSize = 18f; search.setTextColor(ink)
+        search.typeface = uiFont; search.textSize = 18f; search.setTextColor(ink)
         search.setHintTextColor(BoardTheme.lo)
         search.background = android.graphics.drawable.GradientDrawable().apply {
             setColor(BoardTheme.field); setStroke(dp(2).toInt(), Color.BLACK)
@@ -99,11 +99,11 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         setColor(color); setStroke(border.toInt(), Color.BLACK)
     }
 
-    /** Board window title bar: close box at left, pinstripes flanking a centered Chicago title. */
+    /** Board window title bar: close box at left, pinstripes flanking a centered pixel title. */
     @SuppressLint("ViewConstructor")
     inner class TitleBar(ctx: android.content.Context, val onClose: () -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago; textAlign = Paint.Align.CENTER; color = ink }
+        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
@@ -134,7 +134,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private var apps: List<BoardApp> = emptyList()
         private var shown: List<BoardApp> = emptyList()
         var onLaunch: (BoardApp) -> Unit = {}
-        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago; textAlign = Paint.Align.CENTER }
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER }
         private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
         private var cols = 1
         private val hitRects = ArrayList<Pair<RectF, BoardApp>>()

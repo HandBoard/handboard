@@ -13,7 +13,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Board bitmap icon renderer. Ported from bitmap() in the prototype launcher.js.
+ * Board bitmap icon renderer. Ported from bitmap() in the Board spec.
  *
  * Each app rasterises once to a 34 x 36 grid of 2 dp cells, drawn in the classic 16 colours:
  * stepped corner (cut), black edge, bevel bands, 2x2 checker dither, and a Phosphor glyph
@@ -24,7 +24,7 @@ object BoardArt {
     const val C = 34
     const val R = 36
 
-    // classic 16-colour palette (launcher.js uses #0000D3 for tile art, not the picker's #0000D4).
+    // classic 16-colour palette (the spec uses #0000D3 for tile art, not the picker's #0000D4).
     private val PAL: List<DoubleArray> = listOf(
         "#FFFFFF", "#FBF305", "#FF6403", "#DD0806", "#F20884", "#4600A5", "#0000D3", "#02ABEA",
         "#1FB714", "#006412", "#562C05", "#90713A", "#C0C0C0", "#808080", "#404040", "#000000"
@@ -131,7 +131,7 @@ object BoardArt {
                     else if (y > R - 6) chk(x, y, page, mix(page, K, .12)) else page)
                 for (y in 3 until R - 3) { put(3, y, K); put(C - 4, y, K) }
                 for (x in 3 until C - 3) { put(x, 3, K); put(x, R - 4, K) }
-                // today's date: light drop then black, two-pass like the prototype
+                // today's date: light drop then black, two-pass like the reference
                 val day = Calendar.getInstance().get(Calendar.DAY_OF_MONTH).toString()
                 val xs = if (day.length == 1) intArrayOf(13) else intArrayOf(7, 19)
                 day.forEachIndexed { k, ch ->
@@ -221,7 +221,7 @@ object BoardArt {
         ch: String, fgH: String, bg: DoubleArray, lo2: DoubleArray, hi: DoubleArray,
         ink: DoubleArray, put: (Int, Int, DoubleArray) -> Unit
     ) {
-        // Minimal 5x7 letter block; good-enough fallback until a Chicago glyph atlas is wired in.
+        // Minimal 5x7 letter block; good-enough fallback until a pixel glyph atlas is wired in.
         val fg = if (lumOf(parse(fgH)) > .85) W else near(parse(fgH))
         val rows = letterRows(ch.firstOrNull() ?: '?')
         val x0 = 12; val y0 = 11

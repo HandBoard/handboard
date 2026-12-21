@@ -6,9 +6,9 @@ import kotlin.math.min
 /**
  * Board tablet layout engine. Every size is in dp.
  *
- * Ported line-for-line from the prototype's engine.js (the handover's source of truth).
+ * Ported line-for-line from the reference's the layout spec (the source of truth).
  * [layout] returns everything needed to draw a home screen. Nothing else in the app
- * computes a position. Verified against the handover's 10 test vectors and the device
+ * computes a position. Verified against the spec's 10 test vectors and the device
  * vector 1006x601 @ nav 32.
  */
 object BoardEngine {
@@ -40,7 +40,7 @@ object BoardEngine {
     private const val W_TWO = 742
     private const val W_HALF1 = 572
 
-    /** Layout result. Doubles mirror the prototype's float math (e.g. spine, outer). */
+    /** Layout result. Doubles mirror the reference's float math (e.g. spine, outer). */
     data class Layout(
         val W: Int, val H: Int, val status: Int,
         val shelf: String, val margin: String, val leaves: Int, val bandRows: Int, val usable: Int,

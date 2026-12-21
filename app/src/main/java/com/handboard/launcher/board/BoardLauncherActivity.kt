@@ -149,7 +149,7 @@ class BoardLauncherActivity : Activity() {
     }
 
     /** Keep the system bars neutral (transparent), and tint their icons to suit the wallpaper —
-     *  per the design review: the launcher owns no status strip, it just sets icon colour. */
+     *  per the design spec: the launcher owns no status strip, it just sets icon colour. */
     private fun applySystemBars() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
@@ -271,7 +271,7 @@ class BoardLauncherActivity : Activity() {
         }.getOrDefault(emptyList())
     }
 
-    // ---- undo (handover commit/undo) ----
+    // ---- undo (spec commit/undo) ----
     private var undoSnapshot: String? = null
     private var snackView: android.view.View? = null
     private val snackHandler = android.os.Handler(android.os.Looper.getMainLooper())

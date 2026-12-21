@@ -12,7 +12,7 @@ object BoardNotifications {
 
 /**
  * Notification listener feeding Board's badges. Requires the user to grant notification access
- * (Settings -> Notification access). Without it, no badges show (handover: never fake counts).
+ * (Settings -> Notification access). Without it, no badges show (spec: never fake counts).
  */
 class BoardNotificationService : NotificationListenerService() {
     private fun refresh() {

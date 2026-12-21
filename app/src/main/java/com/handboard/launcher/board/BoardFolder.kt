@@ -24,7 +24,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
 
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d)
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
+    private val uiFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val case get() = BoardTheme.case
     private val ink get() = BoardTheme.ink
     private var overlay: View? = null
@@ -72,7 +72,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
     @SuppressLint("ViewConstructor")
     inner class FolderBar(ctx: android.content.Context, val title: String, val onClose: () -> Unit, val onTitle: () -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago; textAlign = Paint.Align.CENTER; color = ink }
+        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
@@ -98,7 +98,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
 
     @SuppressLint("ViewConstructor")
     inner class Grid(ctx: android.content.Context, val folder: FolderItem, val cols: Int, val onLaunch: (BoardApp) -> Unit) : View(ctx) {
-        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago; textAlign = Paint.Align.CENTER; color = ink }
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
         private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
         private val hitRects = ArrayList<Pair<RectF, BoardApp>>()
         override fun onMeasure(w: Int, h: Int) {

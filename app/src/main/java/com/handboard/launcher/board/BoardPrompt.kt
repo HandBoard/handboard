@@ -14,7 +14,7 @@ import android.widget.TextView
 class BoardPrompt(private val act: Activity, private val root: FrameLayout) {
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d).toInt()
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
+    private val uiFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
 
     fun show(title: String, initial: String, onOk: (String) -> Unit) {
         val scrim = FrameLayout(act); scrim.setBackgroundColor(BoardTheme.scrim); scrim.setOnClickListener { root.removeView(scrim) }
@@ -26,9 +26,9 @@ class BoardPrompt(private val act: Activity, private val root: FrameLayout) {
         win.setPadding(dp(16), dp(14), dp(16) + dp(3), dp(14) + dp(3))
         val lp = FrameLayout.LayoutParams(dp(360), ViewGroup.LayoutParams.WRAP_CONTENT); lp.gravity = Gravity.CENTER; win.layoutParams = lp
 
-        win.addView(TextView(act).apply { text = title; typeface = chicago; textSize = 13f; setTextColor(BoardTheme.lo); setPadding(0, 0, 0, dp(8)) })
+        win.addView(TextView(act).apply { text = title; typeface = uiFont; textSize = 13f; setTextColor(BoardTheme.lo); setPadding(0, 0, 0, dp(8)) })
         val field = EditText(act).apply {
-            setText(initial); setSelection(initial.length); typeface = chicago; textSize = 16f; setTextColor(BoardTheme.ink); isSingleLine = true
+            setText(initial); setSelection(initial.length); typeface = uiFont; textSize = 16f; setTextColor(BoardTheme.ink); isSingleLine = true
             background = android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dp(2), Color.BLACK) }
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
@@ -36,7 +36,7 @@ class BoardPrompt(private val act: Activity, private val root: FrameLayout) {
 
         val btns = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0); gravity = Gravity.END }
         fun btn(label: String, strong: Boolean, onClick: () -> Unit) = TextView(act).apply {
-            text = label; typeface = chicago; textSize = 14f
+            text = label; typeface = uiFont; textSize = 14f
             setTextColor(if (strong) BoardTheme.paper else BoardTheme.ink); gravity = Gravity.CENTER
             setPadding(dp(16), dp(8), dp(16), dp(8))
             background = android.graphics.drawable.GradientDrawable().apply { setColor(if (strong) BoardTheme.ink else BoardTheme.case); setStroke(dp(2), Color.BLACK) }

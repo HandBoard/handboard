@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
 
 /**
- * Board's "grow" open/close for windows (folders, index, settings), per the design review:
+ * Board's "grow" open/close for windows (folders, index, settings), per the design spec:
  * a gentle spring-like overshoot on open (620ms) and a shrink on close (420ms), both instant
  * when Reduce motion is on.
  */

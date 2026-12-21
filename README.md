@@ -30,7 +30,7 @@ Releases: https://github.com/HandBoard/handboard/releases — semantic versionin
 - **v0.6.0 — Accessibility (ADA).** Screen-reader nodes for every home tile / dock pin / folder /
   A-Z via ExploreByTouchHelper (verified 40 named, clickable nodes); 48dp targets.
 - **v0.5.1 — App icon.** Pixel-art 3×3 tile launcher icon (adaptive + legacy).
-- **v0.5.0 — Full-screen Settings.** iPad-style full-screen Settings: 304dp sidebar (heading,
+- **v0.5.0 — Full-screen Settings.** full-screen Settings: 304dp sidebar (heading,
   search + magnifier, Board card, icon categories), main pane bar (back / title / Done), grouped
   cards with dotted separators, and nav drill-down into sub-pages. (Earlier v1–v4 were the pre-semver
   milestones: launcher shell → theme engine + Jersey 25 → full Settings panel → Settings fidelity.)
@@ -54,7 +54,7 @@ Releases: https://github.com/HandBoard/handboard/releases — semantic versionin
   `BoardNotifications.kt`, `BoardPrompt.kt`
 - `BoardSettings.kt` / `BoardSettingsSpec.kt` — the full data-driven Settings panel + its generated spec
 
-See `BACKLOG.md` for the roadmap and `LICENSES.md` for third-party attributions.
+See `HANDOFF.md` to pick up the project, `BACKLOG.md` for the roadmap, and `LICENSES.md` for attributions.
 
 ## Build
 ```

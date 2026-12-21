@@ -27,7 +27,7 @@ class BoardMargin(
 ) {
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d)
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
+    private val uiFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private var overlay: View? = null
     private var stack: LinearLayout? = null
     val isOpen get() = overlay != null
@@ -61,7 +61,7 @@ class BoardMargin(
 
         // "Add widget" action
         val add = TextView(act).apply {
-            text = "+  Add widget"; typeface = chicago; textSize = 15f; setTextColor(BoardTheme.ink); gravity = Gravity.CENTER
+            text = "+  Add widget"; typeface = uiFont; textSize = 15f; setTextColor(BoardTheme.ink); gravity = Gravity.CENTER
             setPadding(0, dp(12).toInt(), 0, dp(12).toInt())
             background = android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.case); setStroke(dp(2).toInt(), Color.BLACK) }
             setOnClickListener { onAddWidget() }
@@ -80,7 +80,7 @@ class BoardMargin(
         val ids = widgetIds()
         if (ids.isEmpty()) {
             col.addView(TextView(act).apply {
-                text = "No widgets yet.\nTap Add widget below."; typeface = chicago; textSize = 13f
+                text = "No widgets yet.\nTap Add widget below."; typeface = uiFont; textSize = 13f
                 setTextColor(BoardTheme.lo); gravity = Gravity.CENTER; setPadding(0, dp(40).toInt(), 0, 0)
             })
             return
@@ -95,7 +95,7 @@ class BoardMargin(
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onRemoveWidget(id); true
             }
             // Board window frame: title bar (app label + close box) + bevel + hard offset shadow,
-            // drawn around every hosted widget so third-party widgets look like Board (design review).
+            // drawn around every hosted widget so third-party widgets look like Board (design spec).
             val label = runCatching { info.loadLabel(act.packageManager) }.getOrNull()?.toString() ?: "Widget"
             val card = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
@@ -109,10 +109,10 @@ class BoardMargin(
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setBackgroundColor(BoardTheme.case); setPadding(dp(10).toInt(), dp(4).toInt(), dp(6).toInt(), dp(4).toInt())
             }
-            bar.addView(TextView(act).apply { text = label; typeface = chicago; textSize = 12f; setTextColor(BoardTheme.ink); maxLines = 1 },
+            bar.addView(TextView(act).apply { text = label; typeface = uiFont; textSize = 12f; setTextColor(BoardTheme.ink); maxLines = 1 },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             bar.addView(TextView(act).apply {
-                text = "×"; typeface = chicago; textSize = 16f; setTextColor(BoardTheme.lo)
+                text = "×"; typeface = uiFont; textSize = 16f; setTextColor(BoardTheme.lo)
                 setPadding(dp(10).toInt(), 0, dp(6).toInt(), 0)
                 setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onRemoveWidget(id) }
             })
@@ -128,7 +128,7 @@ class BoardMargin(
     @SuppressLint("ViewConstructor")
     inner class TitleBar(ctx: android.content.Context, val title: String, val onClose: () -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago; textAlign = Paint.Align.CENTER }
+        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER }
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()

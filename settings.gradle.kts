@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "iPadLauncher"
+rootProject.name = "HandBoard"
 include(":app")

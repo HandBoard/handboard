@@ -24,8 +24,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Board Settings — a full-screen, iPad-style Settings app in Board's look, generated from the design
- * handover spec. A 304dp sidebar (Settings heading, search, Board card, 14 category list) sits beside
+ * Board Settings — a full-screen, full-screen Settings app in Board's look, generated from the design
+ * spec. A 304dp sidebar (Settings heading, search, Board card, 14 category list) sits beside
  * a main pane with its own bar (back / title / Done). Rows live in bordered group cards with dotted
  * separators. Nav rows (Desktop grid, Search bar style, Icon style…) drill into sub-pages. Every
  * control (toggle / select / stepper / slider / colour / action / info) persists to prefs under

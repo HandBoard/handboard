@@ -1,6 +1,6 @@
 package com.handboard.launcher.board
 
-/** Demo home data, ported from the prototype (launcher.js PAGES/PINNED/RECENT, home.js BADGES). */
+/** Demo home data, ported from the reference (the spec PAGES/PINNED/RECENT, the spec BADGES). */
 object BoardDemo {
 
     data class Placed(val name: String, val col: Int, val row: Int)

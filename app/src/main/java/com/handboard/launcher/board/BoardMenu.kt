@@ -14,12 +14,12 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Board-style long-press menu: a cream panel with Chicago action rows and inverted press selection. */
+/** Board-style long-press menu: a cream panel with pixel action rows and inverted press selection. */
 class BoardMenu(private val act: Activity, private val root: FrameLayout) {
 
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d).toInt()
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
+    private val uiFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val paper get() = BoardTheme.paper
     private val ink get() = BoardTheme.ink
     private val rubric get() = BoardTheme.rubric
@@ -49,7 +49,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
 
         fun row(text: String, danger: Boolean = false, action: () -> Unit) {
             val tv = TextView(act)
-            tv.text = text; tv.typeface = chicago; tv.textSize = 15f
+            tv.text = text; tv.typeface = uiFont; tv.textSize = 15f
             tv.setTextColor(if (danger) rubric else ink)
             tv.gravity = Gravity.CENTER_VERTICAL
             tv.setPadding(dp(16), 0, dp(24), 0)

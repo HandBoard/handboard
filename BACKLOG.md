@@ -62,7 +62,7 @@ every feature finished to a super-senior product-designer bar. Shipped in bolts 
 - **Model each feature from the user's mental model** (e.g. dock ≠ grid) — before shipping, ask
   "what would the user expect this to also do / not do?" and add it here.
 
-## Design-chat decisions (reviewed with the design Claude)
+## Design decisions
 - **Previews:** every relevant Settings page shows a live preview that updates on each change
   (incl. each slider step). Home root + Desktop grid → home preview; Home icons → icon preview;
   App drawer root/grid/groups → drawer preview; Icon style → shape preview; Widgets Look/menu →
