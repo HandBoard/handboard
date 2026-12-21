@@ -205,12 +205,13 @@ class BoardLauncherActivity : Activity() {
         val inFolder = folders.flatMap { it.second }.toSet()
         val items = ArrayList<BoardItem>()
         allApps.filter { it.pkg !in inFolder && it.pkg !in pinnedPkgs }.forEach { items.add(AppItem(it)) }
+        // Saved order is read before the folder loop: a folder that is left with one app hands it back to the order.
+        var order = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
         for ((name, pkgs) in folders) {
             val apps = pkgs.mapNotNull { p -> allApps.firstOrNull { it.pkg == p } }.toMutableList()
-            if (apps.isNotEmpty()) items.add(FolderItem(name, apps))
+            if (BoardFolders.staysFolder(apps.size)) items.add(FolderItem(name, apps))
+            else apps.forEach { if (it.pkg !in pinnedPkgs) { items.add(AppItem(it)); order = BoardFolders.reorder(order, name, it.pkg) } }
         }
-        // Apply saved order (stable positions); new apps append at the end.
-        val order = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
         val byToken = items.associateBy { tokenOf(it) }
         val ordered = ArrayList<BoardItem>()
         for (t in order) byToken[t]?.let { if (!ordered.contains(it)) ordered.add(it) }
