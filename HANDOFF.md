@@ -10,7 +10,7 @@ device's installed apps — not a mockup. It has its own layout engine, a bitmap
 theme engine, and a full, searchable Settings app with live previews.
 
 ## Where everything lives
-- **Code / source of truth:** this repo. Local working copy: `~/iPadLauncher` (the directory name is
+- **Code / source of truth:** this repo. Local working copy: the project directory (the directory name is
   legacy; the product is HandBoard). Package `com.handboard.launcher`.
 - **Releases (APK + screenshots + notes):** GitHub Releases, semantic versioning. Latest is the top
   of `gh release list`. APKs are built into `dist/` and attached to releases (not committed).
@@ -54,7 +54,7 @@ Theme/font changes call `recreate()`. To wire a new setting: it already persists
 ## Build / run / release
 ```
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=~/Library/Android/sdk
-cd ~/iPadLauncher
+cd <project-dir>
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell cmd package set-home-activity com.handboard.launcher/com.handboard.launcher.board.BoardLauncherActivity
@@ -119,9 +119,9 @@ integer tags (v1–v4) were pre-semver and have been deleted. **Current version:
 - Full Downloadable-Fonts + any GMS-dependent feature can't be verified on the Fire (no Play Services).
 
 ## Verifying the layout engine without a device
-`cd reference/bundle/board-handover/prototype && node -e '…layout(W,H,{nav})…'` runs the reference
-layout across form-factor vectors (phone/foldable/tablet) — the Kotlin `BoardEngine` mirrors it.
-`BoardEngineTest.kt` is the JVM unit test (`./gradlew test`).
+The reference layout script lives under the git-ignored `reference/` dir; running it with `node`
+across form-factor vectors (phone/foldable/tablet) matches the Kotlin `BoardEngine`.
+`BoardEngineTest.kt` is the committed JVM unit test (`./gradlew test`) — use that as the public check.
 
 ## GitHub / tooling
 - Org **HandBoard**; repo **handboard** (public). Auth: `gh` as `tktino` (org member). Token scopes
