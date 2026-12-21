@@ -74,6 +74,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
+        settings.onApply = { _ -> BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -189,6 +190,7 @@ class BoardLauncherActivity : Activity() {
         view.items = ordered
         view.showLabels = prefs.getBoolean("labels", true)
         view.badgesEnabled = prefs.getBoolean("badges", true)
+        view.applyPrefs()
         view.invalidate()
     }
 

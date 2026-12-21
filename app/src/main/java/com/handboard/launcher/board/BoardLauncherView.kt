@@ -63,6 +63,30 @@ class BoardLauncherView(context: Context) : View(context) {
     var onMarginReveal: () -> Unit = {}
     var showLabels = true
     var badgesEnabled = true
+
+    // live settings, written by BoardSettings as set:* keys and read by applyPrefs()
+    private var labelShadow = true
+    private var labelColorOverride = 0      // 0 = use theme ink
+    private var labelLines = 2
+    private var hapticsOn = true
+    private var reduceMotion = false
+    private var badgeColorOverride = 0      // 0 = use theme rubric
+    private var badgeScale = 1f
+    private var badgePos = "tr"
+
+    fun applyPrefs() {
+        val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
+        labelShadow = p.getBoolean("set:homeLabelShadow", true)
+        labelColorOverride = runCatching { Color.parseColor(p.getString("set:homeLabelColor", "") ?: "") }.getOrDefault(0)
+        labelLines = p.getInt("set:homeLabelLines", 2).coerceIn(1, 3)
+        hapticsOn = p.getBoolean("set:haptics", true)
+        reduceMotion = p.getBoolean("set:still", false)
+        badgeColorOverride = runCatching { Color.parseColor(p.getString("set:badgeColor", "") ?: "") }.getOrDefault(0)
+        badgeScale = (p.getInt("set:badgeSize", 100).coerceIn(50, 150)) / 100f
+        badgePos = p.getString("set:badgePos", "tr") ?: "tr"
+    }
+
+    private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
     private val railRect = RectF()
     private var dragFromDock = false
 
@@ -98,10 +122,10 @@ class BoardLauncherView(context: Context) : View(context) {
         if (h != null && (h.item != null || h.app != null)) {
             pickedUp = true; dragItem = h.item; dragApp = h.app
             dragFromDock = (h.item == null && h.app != null) // picked up from the rail/dock
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            haptic()
             pressed = null; invalidate()
         } else if (h == null) {
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            haptic()
             onEmptyLongPress()
         }
     }
@@ -297,9 +321,11 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     /** Red square notification dot (no count), 2px black edge + inner highlight, top-right overhang. */
-    private fun drawBadge(canvas: Canvas, tileRight: Float, tileTop: Float, size: Float = dp(14)) {
+    private fun drawBadge(canvas: Canvas, tileRight: Float, tileTop: Float, baseSize: Float = dp(14)) {
+        val size = baseSize * badgeScale
         val left = tileRight - size + dp(8); val top = tileTop - dp(8)
-        fill.shader = null; fill.color = BoardTheme.rubric; canvas.drawRect(left, top, left + size, top + size, fill)
+        val badgeCol = if (badgeColorOverride != 0) badgeColorOverride else BoardTheme.rubric
+        fill.shader = null; fill.color = badgeCol; canvas.drawRect(left, top, left + size, top + size, fill)
         fill.color = Color.parseColor("#FF7A6E")
         canvas.drawRect(left + 2 * px1, top + 2 * px1, left + size - 2 * px1, top + 3 * px1, fill)
         canvas.drawRect(left + 2 * px1, top + 2 * px1, left + 3 * px1, top + size - 2 * px1, fill)
@@ -360,11 +386,14 @@ class BoardLauncherView(context: Context) : View(context) {
 
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
         txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12)
-        wrapLabel(name, maxW).forEachIndexed { i, ln ->
+        val tint = if (labelColorOverride != 0) labelColorOverride else ink
+        wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) + i * dp(13)
-            txt.color = halo
-            for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
-            txt.color = ink; canvas.drawText(ln, cx, baseline, txt)
+            if (labelShadow) {
+                txt.color = halo
+                for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
+            }
+            txt.color = tint; canvas.drawText(ln, cx, baseline, txt)
         }
     }
 
