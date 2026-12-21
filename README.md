@@ -16,11 +16,13 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 (14 categories, every Board-styled control type).
 
 ## Updates
-Releases: https://github.com/HandBoard/handboard/releases
+Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
-- **v4 — Settings fidelity.** Colored bitmap category icons, Board / Default-home card, section
-  dividers, "Board Settings" title, per-page category icon, and the classic 16-colour palette —
-  matching the design handover.
+- **v0.5.1 — App icon.** Pixel-art 3×3 tile launcher icon (adaptive + legacy).
+- **v0.5.0 — Full-screen Settings.** iPad-style full-screen Settings: 304dp sidebar (heading,
+  search + magnifier, Board card, icon categories), main pane bar (back / title / Done), grouped
+  cards with dotted separators, and nav drill-down into sub-pages. (Earlier v1–v4 were the pre-semver
+  milestones: launcher shell → theme engine + Jersey 25 → full Settings panel → Settings fidelity.)
 - **v3 — Full Settings panel.** Data-driven Settings from the design spec: 14 categories, live search,
   every control type (toggle / select / stepper / slider / colour / action / info), responsive
   sidebar↔master-detail. Live-wired: theme, night, labels, badge colour/size, label shadow/colour/

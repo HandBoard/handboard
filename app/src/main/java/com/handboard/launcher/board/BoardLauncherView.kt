@@ -4,13 +4,18 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -89,6 +94,57 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
     private val railRect = RectF()
     private var dragFromDock = false
+
+    // ---- accessibility: expose every tile / dock pin / A-Z as a screen-reader node ----
+    private val a11y = BoardA11y()
+    init { ViewCompat.setAccessibilityDelegate(this, a11y); isFocusable = true }
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        a11y.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
+    private var lastA11yKey = ""
+    private fun syncA11y() {
+        val key = "$page/${hits.size}"
+        if (key != lastA11yKey) { lastA11yKey = key; a11y.invalidateRoot() }
+    }
+    private fun a11yApp(h: Hit): BoardApp? = h.app ?: (h.item as? AppItem)?.app
+    private fun a11yDesc(h: Hit): String = when {
+        a11yApp(h) != null -> a11yApp(h)!!.label
+        h.item is FolderItem -> "Folder ${(h.item as FolderItem).name}, ${(h.item as FolderItem).apps.size} apps"
+        else -> "Open app drawer"
+    }
+    inner class BoardA11y : ExploreByTouchHelper(this) {
+        override fun getVirtualViewAt(x: Float, y: Float): Int {
+            val i = hits.indexOfFirst { it.rect.contains(x, y) }
+            return if (i >= 0) i else INVALID_ID
+        }
+        override fun getVisibleVirtualViews(ids: MutableList<Int>) { for (i in hits.indices) ids.add(i) }
+        override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
+            val h = hits.getOrNull(id)
+            if (h == null) { node.contentDescription = " "; node.setBoundsInParent(Rect(0, 0, 1, 1)); return }
+            node.contentDescription = a11yDesc(h)
+            node.className = "android.widget.Button"
+            node.isClickable = true; node.isFocusable = true
+            val r = Rect(); h.rect.round(r); node.setBoundsInParent(r)
+            node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+            if (a11yApp(h) != null || h.item is FolderItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
+        }
+        override fun onPerformActionForVirtualView(id: Int, action: Int, args: Bundle?): Boolean {
+            val h = hits.getOrNull(id) ?: return false
+            val app = a11yApp(h)
+            return when (action) {
+                AccessibilityNodeInfoCompat.ACTION_CLICK -> when {
+                    app != null -> { app.launch(null); true }
+                    h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
+                    else -> { h.action(); true }
+                }
+                AccessibilityNodeInfoCompat.ACTION_LONG_CLICK -> when {
+                    app != null -> { onAppLongPress(app, h.rect.centerX(), h.rect.centerY()); true }
+                    h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
+                    else -> false
+                }
+                else -> false
+            }
+        }
+    }
 
     private var leaves: List<List<BoardItem>> = emptyList()
     private var page = 0
@@ -251,6 +307,7 @@ class BoardLauncherView(context: Context) : View(context) {
         drawDots(canvas, a)
         if (pickedUp) drawDragging(canvas, a)
         if (animPrev >= 0) postInvalidateOnAnimation()
+        syncA11y()
     }
 
     private fun drawScreen(canvas: Canvas, a: BoardEngine.Layout, screen: Int, dx: Float, record: Boolean) {
