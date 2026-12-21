@@ -24,11 +24,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Board Settings — the full designed panel: a 14-category sidebar (master/detail on narrow screens),
- * sectioned rows, live search, and every control type from the handover spec (toggle / select /
- * stepper / slider / colour / action / info). Every control persists to prefs under `set:<key>`;
- * the features that are wired to live behaviour bridge to the launcher's existing callbacks, and
- * every other control remembers its value (never a dead row) ready for the engine to consume.
+ * Board Settings — a full-screen, iPad-style Settings app in Board's look, generated from the design
+ * handover spec. A 304dp sidebar (Settings heading, search, Board card, 14 category list) sits beside
+ * a main pane with its own bar (back / title / Done). Rows live in bordered group cards with dotted
+ * separators. Nav rows (Desktop grid, Search bar style, Icon style…) drill into sub-pages. Every
+ * control (toggle / select / stepper / slider / colour / action / info) persists to prefs under
+ * set:<key>; live-wired features bridge to the launcher's callbacks.
  */
 class BoardSettings(private val act: Activity, private val root: FrameLayout) {
 
@@ -43,7 +44,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     val isOpen get() = overlay != null
 
     // --- launcher callbacks (live features) ---
-    var themes: List<Pair<String, String>> = emptyList() // id, name
+    var themes: List<Pair<String, String>> = emptyList()
     var getTheme: () -> String = { "" }
     var setTheme: (String) -> Unit = {}
     var getNight: () -> String = { "system" }
@@ -58,7 +59,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var setBadgesOn: (Boolean) -> Unit = {}
     var onBackup: () -> Unit = {}
     var onRestore: () -> Unit = {}
-    var onApply: (String) -> Unit = {}   // called with a key after any spec value changes
+    var onApply: (String) -> Unit = {}
     var version: String = ""
 
     // --- category metadata: glyph + colours + section (from the design SX map) ---
@@ -82,264 +83,306 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun meta(name: String) = CATMETA.firstOrNull { it.name == name }
 
     // --- navigation state ---
-    private var currentCat: String = BoardSettingsSpec.CATEGORIES.first()
+    private var currentCat: String = CATMETA.first().name
+    private var subPage: String? = null
     private var query: String = ""
-    private lateinit var sidebar: LinearLayout
-    private lateinit var detail: LinearLayout
     private var narrow = false
-    private var showingList = true  // narrow mode: list vs detail
+    private var showingList = true
+
+    private lateinit var sideCol: LinearLayout
+    private lateinit var mainCol: LinearLayout
+    private lateinit var sbody: LinearLayout
+    private lateinit var mbarHolder: FrameLayout
+    private lateinit var detail: LinearLayout
+    private var searchField: EditText? = null
 
     fun show() {
         hide()
         val scrim = FrameLayout(act)
-        scrim.setBackgroundColor(BoardTheme.scrim)
-        scrim.setOnClickListener { hide() }
+        scrim.setBackgroundColor(BoardTheme.paper)
+        scrim.setOnClickListener {}
 
-        val win = LinearLayout(act); win.orientation = LinearLayout.VERTICAL; win.setOnClickListener {}
-        win.background = windowBg()
-        win.setPadding(0, 0, dpi(3), dpi(3))
-        narrow = root.width < dp(640)
-        val w = if (narrow) (root.width * 0.94f).toInt() else minOf((root.width * 0.92f).toInt(), dpi(760))
-        val lp = FrameLayout.LayoutParams(w, (root.height * 0.88f).toInt())
-        lp.gravity = Gravity.CENTER; win.layoutParams = lp
+        val win = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BoardTheme.case) }
+        win.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        narrow = root.width < dp(760)
+        // sit below the system status bar (and above the gesture nav inset)
+        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+        val statusTop = insets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: dpi(24)
+        val navBottom = insets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        win.setPadding(0, statusTop, 0, navBottom)
 
-        win.addView(TitleBar(act, "Board Settings") { hide() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(28)))
-        win.addView(searchBar())
+        win.addView(TitleBar(act, "Board Settings") { hide() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26)))
 
-        val body = LinearLayout(act); body.orientation = LinearLayout.HORIZONTAL
-        sidebar = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-        val sideScroll = ScrollView(act).apply { addView(sidebar); setBackgroundColor(BoardTheme.case) }
-        detail = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(14), dpi(10), dpi(14), dpi(16)) }
-        val detailScroll = ScrollView(act).apply { isFillViewport = true; addView(detail) }
+        val body = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+
+        // ---- sidebar ----
+        sideCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BoardTheme.case) }
+        sideCol.addView(TextView(act).apply {
+            text = "Settings"; typeface = Typeface.create(boardFont, Typeface.BOLD); textSize = 22f
+            setTextColor(BoardTheme.ink); gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(16), 0, dpi(16), 0)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48)))
+        sideCol.addView(searchBar())
+        sbody = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(12), dpi(4), dpi(12), dpi(16)) }
+        sideCol.addView(ScrollView(act).apply { addView(sbody) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // ---- main ----
+        mainCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BoardTheme.paper) }
+        mbarHolder = FrameLayout(act).apply { setBackgroundColor(BoardTheme.case) }
+        val mbarSep = View(act).apply { setBackgroundColor(Color.BLACK) }
+        detail = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(12), dpi(16), dpi(24)) }
+        mainCol.addView(mbarHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48)))
+        mainCol.addView(mbarSep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(2)))
+        mainCol.addView(ScrollView(act).apply { isFillViewport = true; addView(detail) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         if (narrow) {
-            body.addView(detailScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            body.addView(sideCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            body.addView(mainCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         } else {
-            body.addView(sideScroll, LinearLayout.LayoutParams(dpi(168), ViewGroup.LayoutParams.MATCH_PARENT))
-            val sep = View(act).apply { setBackgroundColor(Color.BLACK) }
-            body.addView(sep, LinearLayout.LayoutParams(dpi(2), ViewGroup.LayoutParams.MATCH_PARENT))
-            body.addView(detailScroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            body.addView(sideCol, LinearLayout.LayoutParams(dpi(300), ViewGroup.LayoutParams.MATCH_PARENT))
+            body.addView(View(act).apply { setBackgroundColor(Color.BLACK) }, LinearLayout.LayoutParams(dpi(2), ViewGroup.LayoutParams.MATCH_PARENT))
+            body.addView(mainCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
         win.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         scrim.addView(win)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = scrim
+        // open animation
+        win.alpha = 0f; win.scaleX = 0.98f; win.scaleY = 0.98f
+        win.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
         rebuild()
     }
 
-    fun hide() { clearPopups(); overlay?.let { root.removeView(it) }; overlay = null }
-
-    private fun rebuild() {
-        buildSidebar()
-        buildDetail()
+    fun hide() {
+        clearPopups()
+        val o = overlay ?: return
+        overlay = null
+        o.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(o) }.start()
     }
 
-    private fun buildSidebar() {
-        if (narrow) { sidebar.removeAllViews(); return }
-        sidebar.removeAllViews()
-        sidebar.addView(boardCard())
+    private fun rebuild() { applyPaneVisibility(); buildSbody(); buildMbar(); buildDetail() }
+
+    private fun applyPaneVisibility() {
+        if (!narrow) { sideCol.visibility = View.VISIBLE; mainCol.visibility = View.VISIBLE; return }
+        sideCol.visibility = if (showingList) View.VISIBLE else View.GONE
+        mainCol.visibility = if (showingList) View.GONE else View.VISIBLE
+    }
+
+    // ================= sidebar body =================
+    private fun buildSbody() {
+        sbody.removeAllViews()
+        if (query.isNotEmpty()) { buildSearchResults(); return }
+        sbody.addView(boardCard())
         for (sec in 0..3) {
-            CATMETA.filter { it.sec == sec }.forEach { m ->
-                sidebar.addView(sideCatRow(m, m.name == currentCat && query.isEmpty()))
+            val rows = CATMETA.filter { it.sec == sec }
+            val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+            rows.forEachIndexed { i, m ->
+                if (i > 0) card.addView(dots())
+                card.addView(sideCatRow(m, m.name == currentCat))
             }
-            if (sec < 3) sidebar.addView(sideDivider())
+            sbody.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpi(14); rightMargin = dpi(2); bottomMargin = dpi(16) })
         }
+    }
+
+    private fun buildSearchResults() {
+        val q = query.lowercase()
+        val hits = CATMETA.flatMap { m -> augmentedRows(m.name).map { m to it } }
+            .filter { (_, r) -> r.label.lowercase().contains(q) || r.path.any { it.lowercase().contains(q) } }
+            .take(60)
+        if (hits.isEmpty()) { sbody.addView(muted("No settings match.")); return }
+        val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+        hits.forEachIndexed { i, (m, r) ->
+            if (i > 0) card.addView(dots())
+            val row = rowBase()
+            val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(tv(r.label, 14f, BoardTheme.ink))
+            col.addView(tv("${m.name} › ${r.path.drop(1).joinToString(" › ")}", 11f, BoardTheme.lo))
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(chev())
+            row.setOnClickListener {
+                currentCat = m.name; subPage = if (r.path.size >= 3) r.path[1] else null
+                query = ""; searchField?.setText(""); showingList = false; rebuild()
+            }
+            card.addView(row)
+        }
+        sbody.addView(card)
     }
 
     private fun boardCard(): View {
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(12), dpi(12), dpi(10), dpi(12)); setBackgroundColor(BoardTheme.case)
+            background = cardBg(); setPadding(dpi(10), dpi(10), dpi(10), dpi(10))
         }
-        row.addView(catIconView(CatMeta("Board", "device-tablet", BoardTheme.ink, 0xFFF3C54A.toInt(), 0), dpi(26).toInt()),
-            LinearLayout.LayoutParams(dpi(26).toInt(), dpi(26).toInt()))
-        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(10), 0, 0, 0) }
+        row.addView(catIconView(CatMeta("Board", "device-tablet", BoardTheme.ink, 0xFFF3C54A.toInt(), 0), dpi(30).toInt()),
+            LinearLayout.LayoutParams(dpi(30).toInt(), dpi(32).toInt()))
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(12), 0, 0, 0) }
         col.addView(tv("Board", 14f, BoardTheme.ink, true))
         col.addView(tv("Default home app", 11f, BoardTheme.lo))
         row.addView(col)
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpi(16) }
         return row
-    }
-
-    private fun sideDivider() = View(act).apply {
-        setBackgroundColor(BoardTheme.lo); alpha = 0.3f
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dpi(1).toInt()))
     }
 
     private fun sideCatRow(m: CatMeta, sel: Boolean): View {
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(12), dpi(9), dpi(8), dpi(9))
+            minimumHeight = dpi(48); setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
             setBackgroundColor(if (sel) BoardTheme.ink else Color.TRANSPARENT)
-            setOnClickListener { currentCat = m.name; query = ""; searchField?.setText(""); showingList = false; rebuild() }
+            isClickable = true; contentDescription = m.name
+            setOnClickListener { currentCat = m.name; subPage = null; query = ""; searchField?.setText(""); showingList = false; rebuild() }
         }
-        row.addView(catIconView(m, dpi(22).toInt()), LinearLayout.LayoutParams(dpi(22).toInt(), dpi(22).toInt()))
+        row.addView(catIconView(m, dpi(24).toInt()), LinearLayout.LayoutParams(dpi(24).toInt(), dpi(26).toInt()))
         row.addView(TextView(act).apply {
             text = m.name; typeface = if (sel) Typeface.create(boardFont, Typeface.BOLD) else boardFont
-            textSize = 13.5f; setTextColor(if (sel) BoardTheme.paper else BoardTheme.ink)
-            setPadding(dpi(10), 0, 0, 0)
+            textSize = 14f; setTextColor(if (sel) BoardTheme.paper else BoardTheme.ink)
+            setPadding(dpi(12), 0, 0, 0)
         })
         return row
     }
 
-    private fun catIconView(m: CatMeta, px: Int) = ImageView(act).apply {
-        setImageBitmap(catBitmap(m, px)); scaleType = ImageView.ScaleType.FIT_CENTER
-    }
-    private fun catBitmap(m: CatMeta, px: Int): Bitmap {
-        val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = m.bg; c.drawRect(0f, 0f, px.toFloat(), px.toFloat(), p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f); p.color = Color.BLACK
-        c.drawRect(dp(.75f), dp(.75f), px - dp(.75f), px - dp(.75f), p)
-        val gs = (px * 0.64f).toInt().coerceAtLeast(6)
-        val g = BoardArt.glyphBitmap(m.glyph, gs, m.fg)
-        c.drawBitmap(g, (px - gs) / 2f, (px - gs) / 2f, null)
-        return b
+    // ================= main bar + detail =================
+    private fun buildMbar() {
+        mbarHolder.removeAllViews()
+        val root2 = this.root
+        val title = subPage ?: currentCat
+        // centered title
+        mbarHolder.addView(tv(title, 15f, BoardTheme.ink, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { gravity = Gravity.CENTER })
+        // left: back
+        val backLabel = when {
+            subPage != null -> "‹ ${currentCat}"
+            narrow -> "‹ Settings"
+            else -> null
+        }
+        if (backLabel != null) mbarHolder.addView(tb(backLabel) {
+            if (subPage != null) { subPage = null; rebuild() } else { showingList = true; rebuild() }
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL })
+        // right: Done on root
+        if (subPage == null) mbarHolder.addView(tb("Done") { hide() },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL })
     }
 
-    private fun catHeader(name: String): View {
-        val m = meta(name) ?: return header(name)
-        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(4), 0, dpi(10)) }
-        row.addView(catIconView(m, dpi(28).toInt()), LinearLayout.LayoutParams(dpi(28).toInt(), dpi(28).toInt()))
-        row.addView(tv(name, 17f, BoardTheme.ink, true).apply { setPadding(dpi(10), 0, 0, 0) })
-        return row
+    private fun tb(text: String, onClick: () -> Unit) = tv(text, 14f, BoardTheme.ink, true).apply {
+        gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(14), 0, dpi(14), 0); minimumHeight = dpi(48)
+        isClickable = true; setOnClickListener { onClick() }
     }
 
     private fun buildDetail() {
         detail.removeAllViews()
-        if (query.isNotEmpty()) { buildSearchResults(); return }
-        if (narrow && showingList) { buildCategoryList(); return }
-
-        if (narrow) detail.addView(backRow("‹  All settings") { showingList = true; rebuild() })
-        detail.addView(catHeader(currentCat))
         val rows = augmentedRows(currentCat)
-        var lastSection = ""
-        rows.forEach { r ->
-            val section = r.path.drop(1).joinToString(" · ")
-            if (section != lastSection && section.isNotEmpty()) { detail.addView(sectionHeader(section)); lastSection = section }
-            detail.addView(renderRow(r))
+        val sub = subPage
+        if (sub != null) {
+            renderGroups(rows.filter { it.path.getOrNull(1) == sub }, keyedBy = 2)
+            return
         }
-    }
-
-    private fun buildCategoryList() {
-        detail.addView(header("Settings"))
-        for (sec in 0..3) {
-            CATMETA.filter { it.sec == sec }.forEach { m ->
-                detail.addView(rowBase().apply {
-                    addView(catIconView(m, dpi(24).toInt()), LinearLayout.LayoutParams(dpi(24).toInt(), dpi(24).toInt()))
-                    addView(tv(m.name, 15f, BoardTheme.ink).apply { setPadding(dpi(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(tv("›", 18f, BoardTheme.lo))
-                    setOnClickListener { currentCat = m.name; showingList = false; rebuild() }
-                })
+        // category page: level-1 entries in order; nav vs direct group
+        val order = LinkedHashMap<String, MutableList<BoardSettingsSpec.Row>>()
+        rows.forEach { r -> order.getOrPut(r.path.getOrNull(1) ?: "") { ArrayList() }.add(r) }
+        order.forEach { (lvl1, group) ->
+            val isNav = group.any { it.path.size >= 3 }
+            if (isNav) {
+                val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+                card.addView(navRow(lvl1) { subPage = lvl1; rebuild() })
+                detail.addView(card, groupLp())
+            } else {
+                if (lvl1.isNotEmpty()) detail.addView(sectionHeader(lvl1))
+                val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+                group.forEachIndexed { i, r -> if (i > 0) card.addView(dots()); card.addView(renderRow(r)) }
+                detail.addView(card, groupLp())
             }
         }
     }
 
-    private fun buildSearchResults() {
-        detail.addView(header("Results for “$query”"))
-        val q = query.lowercase()
-        val hits = BoardSettingsSpec.CATEGORIES.flatMap { augmentedRows(it).map { r -> it to r } }
-            .filter { (_, r) -> r.label.lowercase().contains(q) || r.path.any { p -> p.lowercase().contains(q) } }
-        if (hits.isEmpty()) { detail.addView(muted("No matching settings.")); return }
-        var lastCat = ""
-        hits.take(80).forEach { (cat, r) ->
-            if (cat != lastCat) { detail.addView(sectionHeader(catTitle(cat))); lastCat = cat }
-            detail.addView(renderRow(r))
+    /** render rows grouped by section at the given path depth, each section a card. */
+    private fun renderGroups(rows: List<BoardSettingsSpec.Row>, keyedBy: Int) {
+        val order = LinkedHashMap<String, MutableList<BoardSettingsSpec.Row>>()
+        rows.forEach { r -> order.getOrPut(r.path.getOrNull(keyedBy) ?: "") { ArrayList() }.add(r) }
+        order.forEach { (sec, group) ->
+            if (sec.isNotEmpty()) detail.addView(sectionHeader(sec))
+            val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+            group.forEachIndexed { i, r -> if (i > 0) card.addView(dots()); card.addView(renderRow(r)) }
+            detail.addView(card, groupLp())
         }
     }
 
-    // --- dynamic row augmentation: inject live rows the static spec can't carry ---
+    private fun groupLp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        .apply { bottomMargin = dpi(10); rightMargin = dpi(2) }
+
+    // ================= dynamic rows =================
     private fun augmentedRows(cat: String): List<BoardSettingsSpec.Row> {
         val base = BoardSettingsSpec.ROWS.filter { it.path.firstOrNull() == cat }.toMutableList()
-        if (cat == "Look and feel" && themes.isNotEmpty()) {
-            base.add(0, BoardSettingsSpec.Row(
-                listOf("Look and feel", "Theme"), "select", "theme", "Theme",
+        if (cat == "Look and feel" && themes.isNotEmpty())
+            base.add(0, BoardSettingsSpec.Row(listOf("Look and feel", "Theme"), "select", "theme", "Theme",
                 getTheme(), opts = themes.map { it.first to it.second }, live = "theme"))
-        }
-        if (cat == "App drawer") {
-            base.add(BoardSettingsSpec.Row(
-                listOf("App drawer", "Hide apps", "Hidden apps"), "action", "manageHidden",
+        if (cat == "App drawer")
+            base.add(BoardSettingsSpec.Row(listOf("App drawer", "Hide apps", "Hidden apps"), "action", "manageHidden",
                 "Manage hidden apps (${hiddenCount()})", null))
-        }
         return base
     }
 
     // ================= value storage (with live bridges) =================
     private fun pkey(k: String) = "set:$k"
-
-    private fun readBool(r: BoardSettingsSpec.Row): Boolean = when (r.key) {
-        "names" -> getLabels()
-        "badgesOn" -> getBadgesOn()
+    private fun readBool(r: BoardSettingsSpec.Row) = when (r.key) {
+        "names" -> getLabels(); "badgesOn" -> getBadgesOn()
         else -> prefs.getBoolean(pkey(r.key ?: ""), r.def as? Boolean ?: false)
     }
-    private fun readStr(r: BoardSettingsSpec.Row): String = when (r.key) {
-        "night" -> getNight()
-        "theme" -> getTheme()
+    private fun readStr(r: BoardSettingsSpec.Row) = when (r.key) {
+        "night" -> getNight(); "theme" -> getTheme()
         else -> prefs.getString(pkey(r.key ?: ""), r.def as? String ?: "") ?: (r.def as? String ?: "")
     }
-    private fun readInt(r: BoardSettingsSpec.Row): Int =
-        prefs.getInt(pkey(r.key ?: ""), (r.def as? Number)?.toInt() ?: r.min)
-
+    private fun readInt(r: BoardSettingsSpec.Row) = prefs.getInt(pkey(r.key ?: ""), (r.def as? Number)?.toInt() ?: r.min)
     private fun writeBool(r: BoardSettingsSpec.Row, v: Boolean) {
-        when (r.key) {
-            "names" -> setLabels(v)
-            "badgesOn" -> setBadgesOn(v)
-            else -> prefs.edit().putBoolean(pkey(r.key ?: ""), v).apply()
-        }
+        when (r.key) { "names" -> setLabels(v); "badgesOn" -> setBadgesOn(v); else -> prefs.edit().putBoolean(pkey(r.key ?: ""), v).apply() }
         r.key?.let(onApply)
     }
     private fun writeStr(r: BoardSettingsSpec.Row, v: String) {
         when (r.key) {
-            "night" -> setNight(v)
-            "theme" -> setTheme(v)
-            "badgeStyle" -> { prefs.edit().putString(pkey("badgeStyle"), v).apply(); setBadgesOn(!v.equals("None", true) && !v.equals("Off", true)) }
+            "night" -> setNight(v); "theme" -> setTheme(v)
+            "badgeStyle" -> { prefs.edit().putString(pkey("badgeStyle"), v).apply(); setBadgesOn(!v.equals("none", true) && !v.equals("off", true)) }
             else -> prefs.edit().putString(pkey(r.key ?: ""), v).apply()
         }
         r.key?.let(onApply)
     }
-    private fun writeInt(r: BoardSettingsSpec.Row, v: Int) {
-        prefs.edit().putInt(pkey(r.key ?: ""), v).apply(); r.key?.let(onApply)
-    }
+    private fun writeInt(r: BoardSettingsSpec.Row, v: Int) { prefs.edit().putInt(pkey(r.key ?: ""), v).apply(); r.key?.let(onApply) }
 
     // ================= row renderers =================
     private fun renderRow(r: BoardSettingsSpec.Row): View = when (r.type) {
-        "toggle" -> toggleRow(r)
-        "select" -> selectRow(r)
-        "stepper" -> stepperRow(r)
-        "slider" -> sliderRow(r)
-        "color" -> colorRow(r)
-        "action" -> actionRow(r)
-        "info" -> infoRow(r)
+        "toggle" -> toggleRow(r); "select" -> selectRow(r); "stepper" -> stepperRow(r)
+        "slider" -> sliderRow(r); "color" -> colorRow(r); "action" -> actionRow(r); "info" -> infoRow(r)
         else -> muted(r.label)
     }
 
     private fun toggleRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase(); var on = readBool(r)
-        row.addView(tv(r.label, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val chk = tv(if (on) "■" else "□", 18f, BoardTheme.ink)
         row.addView(chk)
+        row.contentDescription = r.label
         row.setOnClickListener { on = !on; chk.text = if (on) "■" else "□"; writeBool(r, on) }
         return row
     }
 
     private fun selectRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase()
-        row.addView(tv(r.label, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val cur = readStr(r)
-        val label = r.opts.firstOrNull { it.first == cur }?.second ?: cur
-        val valTv = tv(label, 14f, BoardTheme.lo)
-        row.addView(valTv); row.addView(tv("  ›", 18f, BoardTheme.lo))
+        val valTv = tv(r.opts.firstOrNull { it.first == cur }?.second ?: cur, 13f, BoardTheme.lo)
+        row.addView(valTv); row.addView(chev())
         row.setOnClickListener {
             if (r.opts.isEmpty()) return@setOnClickListener
-            pickerPopup(r.label, r.opts, readStr(r)) { v -> writeStr(r, v); valTv.text = r.opts.firstOrNull { it.first == v }?.second ?: v; if (r.key == "theme" || r.key == "night") rebuild() }
+            pickerPopup(r.label, r.opts, readStr(r)) { v ->
+                writeStr(r, v); valTv.text = r.opts.firstOrNull { it.first == v }?.second ?: v
+                if (r.key == "theme" || r.key == "night") rebuild()
+            }
         }
         return row
     }
 
     private fun stepperRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase(); var v = readInt(r).coerceIn(r.min, r.max)
-        row.addView(tv(r.label, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val minus = stepBtn("–"); val valTv = tv("$v", 15f, BoardTheme.ink).apply { gravity = Gravity.CENTER; minWidth = dpi(36) }
+        row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val minus = stepBtn("–"); val valTv = tv("$v", 15f, BoardTheme.ink).apply { gravity = Gravity.CENTER; minWidth = dpi(34) }
         val plus = stepBtn("+")
         minus.setOnClickListener { if (v > r.min) { v--; valTv.text = "$v"; writeInt(r, v) } }
         plus.setOnClickListener { if (v < r.max) { v++; valTv.text = "$v"; writeInt(r, v) } }
@@ -348,57 +391,49 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     }
 
     private fun sliderRow(r: BoardSettingsSpec.Row): View {
-        val wrap = colBase()
+        val wrap = rowBase(); wrap.orientation = LinearLayout.VERTICAL; wrap.gravity = Gravity.NO_GRAVITY
         val top = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(tv(r.label, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         var v = readInt(r).coerceIn(r.min, r.max)
-        val valTv = tv("$v${r.unit}", 14f, BoardTheme.lo)
-        top.addView(valTv)
-        wrap.addView(top)
+        val valTv = tv("$v${r.unit}", 13f, BoardTheme.lo); top.addView(valTv)
+        wrap.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         wrap.addView(Slider(act, r.min, r.max, v) { nv -> v = nv; valTv.text = "$v${r.unit}"; writeInt(r, v) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26)).apply { topMargin = dpi(8) })
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(24)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
         return wrap
     }
 
     private fun colorRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase()
-        row.addView(tv(r.label, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val cur = runCatching { Color.parseColor(readStr(r)) }.getOrDefault(Color.WHITE)
-        val swatch = View(act).apply {
-            background = GradientDrawable().apply { setColor(cur); setStroke(dpi(2), Color.BLACK) }
-        }
+        val swatch = View(act).apply { background = GradientDrawable().apply { setColor(cur); setStroke(dpi(2), Color.BLACK) } }
         row.addView(swatch, LinearLayout.LayoutParams(dpi(34), dpi(22)))
+        row.addView(chev())
         row.setOnClickListener {
             colorPopup(r.label, readStr(r)) { hex ->
-                writeStr(r, hex)
-                (swatch.background as GradientDrawable).setColor(runCatching { Color.parseColor(hex) }.getOrDefault(Color.WHITE))
+                writeStr(r, hex); (swatch.background as GradientDrawable).setColor(runCatching { Color.parseColor(hex) }.getOrDefault(Color.WHITE))
             }
         }
         return row
     }
 
     private fun actionRow(r: BoardSettingsSpec.Row): View {
-        val handler = actionFor(r)
+        val handler = actionFor(r); val enabled = handler != null
         val row = rowBase()
-        val enabled = handler != null
-        row.addView(tv(r.label, 15f, if (enabled) BoardTheme.ink else BoardTheme.lo), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(tv(if (enabled) "›" else "soon", if (enabled) 20f else 11f, BoardTheme.lo))
+        row.addView(tv(r.label, 14f, if (enabled) BoardTheme.ink else BoardTheme.lo), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(if (enabled) chev() else tv("soon", 11f, BoardTheme.lo))
         if (enabled) row.setOnClickListener { handler!!() }
         return row
     }
 
     private fun infoRow(r: BoardSettingsSpec.Row): View {
-        val value = when {
-            r.label.startsWith("Version") || r.path.contains("Board") -> "v$version"
-            else -> ""
-        }
+        val value = if (r.label.startsWith("Version") || r.path.contains("Board")) "v$version" else ""
         val row = rowBase()
-        row.addView(tv(r.label, 14f, BoardTheme.lo), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (value.isNotEmpty()) row.addView(tv(value, 14f, BoardTheme.lo))
+        row.addView(tv(r.label, 13f, BoardTheme.lo), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (value.isNotEmpty()) row.addView(tv(value, 13f, BoardTheme.lo))
         return row
     }
 
-    /** Map action/label to a real handler, or null if not yet available (renders greyed "soon"). */
     private fun actionFor(r: BoardSettingsSpec.Row): (() -> Unit)? {
         val l = r.label.lowercase()
         return when {
@@ -408,36 +443,35 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             l.contains("back up") || l.contains("backup") || l.contains("export") -> ({ onBackup() })
             l.contains("restore") || l.contains("import file") -> ({ onRestore(); hide() })
             l.contains("reset") && (l.contains("home") || l.contains("layout") || l.contains("desktop")) -> ({ onResetHome(); hide() })
-            l.contains("reset all") || l.contains("reset settings") -> ({ clearAllSettings() })
+            l.contains("reset") && l.contains("hidden") -> ({ clearHidden() })
+            l.contains("reset all") || l.contains("reset settings") || l == "reset settings" -> ({ clearAllSettings() })
             l.contains("licen") -> ({ openUrl("https://github.com/HandBoard/handboard/blob/main/LICENSES.md") })
             l.contains("source") || l.contains("github") -> ({ openUrl("https://github.com/HandBoard/handboard") })
+            l.contains("default home") -> ({ runCatching { act.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit })
             else -> null
         }
     }
 
-    private fun clearAllSettings() {
-        val e = prefs.edit(); prefs.all.keys.filter { it.startsWith("set:") }.forEach { e.remove(it) }; e.apply()
-        onApply("*"); rebuild()
-    }
+    private fun clearAllSettings() { val e = prefs.edit(); prefs.all.keys.filter { it.startsWith("set:") }.forEach { e.remove(it) }; e.apply(); onApply("*"); rebuild() }
+    private fun clearHidden() { onApply("*"); hide() }
     private fun openUrl(u: String) { runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-
-    private fun countFor(cat: String) = augmentedRows(cat).count { it.type != "info" }
 
     // ================= popups =================
     private fun pickerPopup(title: String, opts: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
         popup(title) { col ->
-            opts.forEach { (v, lbl) ->
-                val sel = v == current
-                col.addView(rowBase().apply {
-                    addView(tv(lbl, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    if (sel) addView(tv("●", 14f, BoardTheme.rubric))
+            val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+            opts.forEachIndexed { i, (v, lbl) ->
+                if (i > 0) card.addView(dots())
+                card.addView(rowBase().apply {
+                    addView(tv(lbl, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    if (v == current) addView(tv("●", 13f, BoardTheme.rubric))
                     setOnClickListener { onPick(v); clearPopups() }
                 })
             }
+            col.addView(card)
         }
     }
 
-    // the classic 16-colour palette from the design
     private val palette = listOf(
         "#FFFFFF", "#FBF305", "#FF6403", "#DD0806", "#F20884", "#4600A5", "#0000D4", "#02ABEA",
         "#1FB714", "#006412", "#562C05", "#90713A", "#C0C0C0", "#808080", "#404040", "#000000"
@@ -459,44 +493,50 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun popup(title: String, build: (LinearLayout) -> Unit) {
         val scrim = FrameLayout(act); scrim.setBackgroundColor(0x80000000.toInt()); scrim.setOnClickListener { clearPopups() }
         val win = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = windowBg(); setPadding(0, 0, dpi(3), dpi(3)); setOnClickListener {} }
-        val lp = FrameLayout.LayoutParams(minOf((root.width * 0.8f).toInt(), dpi(360)), ViewGroup.LayoutParams.WRAP_CONTENT); lp.gravity = Gravity.CENTER; win.layoutParams = lp
-        win.addView(TitleBar(act, title) { clearPopups() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(28)))
-        val sc = ScrollView(act); val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(14), dpi(10), dpi(14), dpi(14)) }
-        build(col); sc.addView(col)
-        win.addView(sc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val lp = FrameLayout.LayoutParams(minOf((root.width * 0.8f).toInt(), dpi(380)), ViewGroup.LayoutParams.WRAP_CONTENT); lp.gravity = Gravity.CENTER; win.layoutParams = lp
+        win.addView(TitleBar(act, title) { clearPopups() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26)))
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(14), dpi(10), dpi(14), dpi(14)) }
+        build(col)
+        win.addView(ScrollView(act).apply { addView(col) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         scrim.addView(win)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         popups.add(scrim)
     }
     private fun clearPopups() { popups.forEach { root.removeView(it) }; popups.clear() }
 
-    // ================= search bar =================
-    private var searchField: EditText? = null
+    // ================= search =================
     private fun searchBar(): View {
-        val wrap = LinearLayout(act).apply { setPadding(dpi(12), dpi(10), dpi(12), dpi(6)); setBackgroundColor(BoardTheme.paper) }
+        val wrap = FrameLayout(act).apply { setPadding(dpi(16), dpi(8), dpi(16), dpi(12)); setBackgroundColor(BoardTheme.case) }
         val f = EditText(act).apply {
-            hint = "Search settings"; typeface = boardFont; textSize = 15f
+            hint = "Search"; typeface = boardFont; textSize = 14f
             setTextColor(BoardTheme.ink); setHintTextColor(BoardTheme.lo)
-            setPadding(dpi(12), dpi(10), dpi(12), dpi(10))
+            setPadding(dpi(36), dpi(8), dpi(12), dpi(8))
             background = GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
             isSingleLine = true
             addTextChangedListener(object : android.text.TextWatcher {
-                override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString()?.trim() ?: ""; buildSidebar(); buildDetail() }
+                override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString()?.trim() ?: ""; buildSbody() }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
         searchField = f
-        wrap.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        wrap.addView(f, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(36)))
+        wrap.addView(ImageView(act).apply { setImageBitmap(BoardArt.glyphBitmap("magnifying-glass", dpi(18).toInt().coerceAtLeast(10), BoardTheme.ink)) },
+            FrameLayout.LayoutParams(dpi(18), dpi(18)).apply { gravity = Gravity.CENTER_VERTICAL; leftMargin = dpi(26); topMargin = dpi(2) })
         return wrap
     }
 
     // ================= primitives =================
-    private fun catTitle(cat: String) = cat
     private fun windowBg() = LayerDrawable(arrayOf(
         GradientDrawable().apply { setColor(Color.BLACK) },
         GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dpi(2), Color.BLACK) }
     )).apply { setLayerInset(0, dpi(3), dpi(3), 0, 0); setLayerInset(1, 0, 0, dpi(3), dpi(3)) }
+
+    /** a group card: paper fill + black border + a hard offset shadow. */
+    private fun cardBg() = LayerDrawable(arrayOf(
+        GradientDrawable().apply { setColor(Color.BLACK) },
+        GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dpi(2), Color.BLACK) }
+    )).apply { setLayerInset(0, dpi(2), dpi(2), 0, 0); setLayerInset(1, 0, 0, dpi(2), dpi(2)) }
 
     private fun tv(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(act).apply {
         this.text = text; typeface = if (bold) Typeface.create(boardFont, Typeface.BOLD) else boardFont
@@ -505,61 +545,70 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun muted(t: String) = tv(t, 14f, BoardTheme.lo).apply { setPadding(dpi(4), dpi(10), 0, dpi(10)) }
     private fun header(t: String) = tv(t, 17f, BoardTheme.ink, true).apply { setPadding(0, dpi(6), 0, dpi(10)) }
     private fun sectionHeader(t: String) = tv(t.uppercase(), 11f, BoardTheme.lo, true).apply {
-        setPadding(0, dpi(14), 0, dpi(6)); letterSpacing = 0.08f
+        setPadding(dpi(2), dpi(14), 0, dpi(6)); letterSpacing = 0.08f
     }
+    private fun chev() = tv("›", 18f, BoardTheme.lo)
+    private fun catHeader(name: String): View = header(name) // kept for compatibility (unused now)
 
+    /** a row inside a group card: transparent, 48dp min target, dotted separators drawn between rows. */
     private fun rowBase(): LinearLayout = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dpi(12), dpi(11), dpi(12), dpi(11))
-        background = GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpi(6) }
+        minimumHeight = dpi(48); setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
     }
-    private fun colBase(): LinearLayout = rowBase().apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.NO_GRAVITY }
 
     private fun stepBtn(s: String) = tv(s, 18f, BoardTheme.ink).apply {
-        gravity = Gravity.CENTER; minWidth = dpi(34)
-        setPadding(dpi(10), dpi(4), dpi(10), dpi(4))
+        gravity = Gravity.CENTER; minWidth = dpi(40); minimumHeight = dpi(40)
+        setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
         background = GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
     }
 
-    private fun navRow(label: String, count: Int, onClick: () -> Unit) = rowBase().apply {
-        addView(tv(label, 15f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(tv("$count  ›", 14f, BoardTheme.lo))
-        setOnClickListener { onClick() }
-    }
-    private fun backRow(label: String, onClick: () -> Unit) = tv(label, 15f, BoardTheme.rubric, true).apply {
-        setPadding(dpi(4), dpi(6), 0, dpi(10)); setOnClickListener { onClick() }
+    private fun navRow(label: String, onClick: () -> Unit) = rowBase().apply {
+        addView(tv(label, 14f, BoardTheme.ink, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(chev()); isClickable = true; contentDescription = label; setOnClickListener { onClick() }
     }
 
-    // ================= slider view =================
+    private fun dots() = Dots(act)
+    private fun catIconView(m: CatMeta, px: Int) = ImageView(act).apply { setImageBitmap(catBitmap(m, px)); scaleType = ImageView.ScaleType.FIT_CENTER }
+    private fun catBitmap(m: CatMeta, px: Int): Bitmap {
+        val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = m.bg; c.drawRect(0f, 0f, px.toFloat(), px.toFloat(), p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f); p.color = Color.BLACK
+        c.drawRect(dp(.75f), dp(.75f), px - dp(.75f), px - dp(.75f), p)
+        val gs = (px * 0.64f).toInt().coerceAtLeast(6)
+        val g = BoardArt.glyphBitmap(m.glyph, gs, m.fg)
+        c.drawBitmap(g, (px - gs) / 2f, (px - gs) / 2f, null)
+        return b
+    }
+
+    // ================= dotted divider =================
+    @SuppressLint("ViewConstructor")
+    inner class Dots(ctx: android.content.Context) : View(ctx) {
+        private val p = Paint().apply { color = BoardTheme.lo; alpha = 160 }
+        init { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dpi(1).toInt())) }
+        override fun onDraw(c: Canvas) { var x = 0f; while (x < width) { c.drawRect(x, 0f, x + 1f, height.toFloat(), p); x += 2f } }
+    }
+
+    // ================= slider =================
     @SuppressLint("ViewConstructor")
     inner class Slider(ctx: android.content.Context, val lo: Int, val hi: Int, start: Int, val onChange: (Int) -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private var value = start
         override fun onDraw(c: Canvas) {
-            val h = height.toFloat(); val w = width.toFloat(); val cy = h / 2
-            val trackT = dp(6)
-            p.style = Paint.Style.FILL; p.color = BoardTheme.field
-            c.drawRect(0f, cy - trackT, w, cy + trackT, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(2); p.color = Color.BLACK
-            c.drawRect(dp(1), cy - trackT, w - dp(1), cy + trackT, p)
+            val h = height.toFloat(); val w = width.toFloat(); val cy = h / 2; val trackT = dp(6)
+            p.style = Paint.Style.FILL; p.color = BoardTheme.field; c.drawRect(0f, cy - trackT, w, cy + trackT, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(2); p.color = Color.BLACK; c.drawRect(dp(1), cy - trackT, w - dp(1), cy + trackT, p)
             val frac = if (hi > lo) (value - lo).toFloat() / (hi - lo) else 0f
             val kx = (dp(8) + frac * (w - dp(16))).coerceIn(dp(8), w - dp(8))
-            p.style = Paint.Style.FILL; p.color = BoardTheme.ink
-            c.drawRect(dp(2), cy - trackT + dp(2), kx, cy + trackT - dp(2), p)
-            // knob
-            val kw = dp(10)
-            p.color = BoardTheme.railFill; c.drawRect(kx - kw, cy - h / 2 + dp(2), kx + kw, cy + h / 2 - dp(2), p)
-            p.style = Paint.Style.STROKE; p.color = Color.BLACK; p.strokeWidth = dp(2)
-            c.drawRect(kx - kw, cy - h / 2 + dp(2), kx + kw, cy + h / 2 - dp(2), p)
+            p.style = Paint.Style.FILL; p.color = BoardTheme.ink; c.drawRect(dp(2), cy - trackT + dp(2), kx, cy + trackT - dp(2), p)
+            val kw = dp(10); p.color = BoardTheme.railFill; c.drawRect(kx - kw, cy - h / 2 + dp(2), kx + kw, cy + h / 2 - dp(2), p)
+            p.style = Paint.Style.STROKE; p.color = Color.BLACK; p.strokeWidth = dp(2); c.drawRect(kx - kw, cy - h / 2 + dp(2), kx + kw, cy + h / 2 - dp(2), p)
         }
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    val w = width.toFloat()
-                    val frac = ((e.x - dp(8)) / (w - dp(16))).coerceIn(0f, 1f)
-                    val nv = Math.round(lo + frac * (hi - lo))
-                    if (nv != value) { value = nv; invalidate() }
+                    val frac = ((e.x - dp(8)) / (width - dp(16))).coerceIn(0f, 1f)
+                    val nv = Math.round(lo + frac * (hi - lo)); if (nv != value) { value = nv; invalidate() }
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_UP -> onChange(value)
@@ -577,10 +626,10 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             p.style = Paint.Style.FILL; p.color = BoardTheme.case; c.drawRect(0f, 0f, w, h, p)
-            p.color = Color.BLACK; p.strokeWidth = 1f; c.drawLine(0f, h - .5f, w, h - .5f, p)
-            val s = dp(14); val cy = (h - s) / 2; closeRect.set(dp(10), cy, dp(10) + s, cy + s)
+            p.color = Color.BLACK; p.strokeWidth = 2f; c.drawLine(0f, h - 1f, w, h - 1f, p)
+            val s = dp(13); val cy = (h - s) / 2; closeRect.set(dp(10), cy, dp(10) + s, cy + s)
             p.style = Paint.Style.STROKE; p.strokeWidth = 2f; c.drawRect(closeRect, p); p.style = Paint.Style.FILL
-            tp.color = BoardTheme.ink; tp.textSize = dp(13); val tw = tp.measureText(title)
+            tp.color = BoardTheme.ink; tp.textSize = dp(12); val tw = tp.measureText(title)
             c.drawText(title, w / 2, h / 2 + dp(4), tp)
             stripes(c, dp(10) + s + dp(10), w / 2 - tw / 2 - dp(10), h); stripes(c, w / 2 + tw / 2 + dp(10), w - dp(10), h)
         }
