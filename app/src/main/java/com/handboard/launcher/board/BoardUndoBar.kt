@@ -12,6 +12,18 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
+/** Size, place and spoken label of the undo bar, in dp. No Android types. */
+object BoardUndoPlace {
+    const val MIN_TARGET_DP = 48f
+    const val MAX_WIDTH_DP = 420f
+    const val MARGIN_DP = 16f
+    const val LABEL = "Folder, 1 app, double-tap to expand"
+
+    fun width(leafWidth: Float): Float = minOf(leafWidth - 2 * MARGIN_DP, MAX_WIDTH_DP).coerceAtLeast(MIN_TARGET_DP)
+    fun left(leafLeft: Float, leafRight: Float, width: Float): Float = leafLeft + (leafRight - leafLeft - width) / 2f
+    fun height(textHeight: Float): Float = maxOf(MIN_TARGET_DP, textHeight + 24f)
+}
+
 /** A short message with an Undo button, shown above the dock. */
 class BoardUndoBar(context: Context) : LinearLayout(context) {
     private val message = TextView(context)
@@ -30,6 +42,7 @@ class BoardUndoBar(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         visibility = View.GONE
+        contentDescription = BoardUndoPlace.LABEL
         setPadding(dp(16), dp(4), dp(4), dp(4))
         message.textSize = 14f
         message.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

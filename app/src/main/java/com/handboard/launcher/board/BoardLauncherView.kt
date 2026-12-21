@@ -65,6 +65,8 @@ class BoardLauncherView(context: Context) : View(context) {
     var onLayoutWillChange: () -> Unit = {}
     /** An app was dropped on this app. Returns the folder to add it to, or null to make a new folder. */
     var onDropOnApp: (BoardApp) -> FolderItem? = { null }
+    /** An app carried out of a folder was dropped on the home; the Int is its place in items. */
+    var onTakeOut: (FolderItem, BoardApp, Int) -> Unit = { _, _, _ -> }
     var onPin: (BoardApp) -> Unit = {}
     var onUnpin: (BoardApp) -> Unit = {}
     var onEmptyLongPress: () -> Unit = {}
@@ -89,6 +91,9 @@ class BoardLauncherView(context: Context) : View(context) {
     private var tidyItem: BoardItem? = null    // tile that is settling after a tidy or an undo
     private var tidyCollapse = true
     private var tidyStart = 0L
+    private val tidySpring = BoardTidySpring()   // 1 = folder tile, 0 = app tile
+    private var tidyApp: AppItem? = null
+    private var tidyFolder: FolderItem? = null
     private var dockBgOn = true                // Show dock background (Settings, Dock)
 
     fun applyPrefs() {
@@ -120,6 +125,66 @@ class BoardLauncherView(context: Context) : View(context) {
         tidyCollapse = collapse
         tidyStart = android.os.SystemClock.uptimeMillis()
         postInvalidateOnAnimation()
+    }
+
+    /** Folder tile shrinking into its last app, or growing back over it (expand). Turns round in mid-flight. */
+    fun playTidy(app: AppItem, folder: FolderItem, expand: Boolean) {
+        lastA11yKey = ""   // same number of tiles, but this one has a new description
+        if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        tidyItem = null
+        if (reduceMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()) { tidyApp = null; tidyFolder = null; invalidate(); return }
+        val to = if (expand) 1f else 0f
+        val now = android.os.SystemClock.uptimeMillis()
+        if (tidyFolder?.name == folder.name && tidySpring.running) tidySpring.retarget(to, now)
+        else tidySpring.start(1f - to, to, now)
+        tidyApp = app
+        tidyFolder = folder
+        postInvalidateOnAnimation()
+    }
+
+    /** True for the tile that is changing between a folder and its last app. */
+    private fun isTidyTile(item: BoardItem): Boolean {
+        val app = tidyApp ?: return false
+        return item === tidyFolder || (item is AppItem && item.app.pkg == app.app.pkg)
+    }
+
+    /** Fills out, in px, with the last leaf: its left and right edge, and as bottom the top of the dock or of the system bar. */
+    fun undoBarLeaf(out: RectF) {
+        if (width == 0 || height == 0) { out.setEmpty(); return }
+        val a = currentLayout()
+        val left = dp(a.leafXs.last())
+        out.set(left, 0f, left + dp(a.L), (height - dockGap()).toFloat())
+    }
+
+    // ---- an app picked up in the open folder window is carried over the home ----
+    private var dragFolder: FolderItem? = null
+
+    fun startFolderDrag(folder: FolderItem, app: BoardApp, x: Float, y: Float) {
+        handler.removeCallbacks(pickup)
+        pickedUp = true; dragItem = null; dragApp = app; dragFolder = folder; dragFromDock = false
+        dragX = x; dragY = y; dropTarget = null; pressed = null; tidyItem = null
+        haptic()
+        invalidate()
+    }
+
+    fun moveFolderDrag(x: Float, y: Float) {
+        val folder = dragFolder ?: return
+        dragX = x; dragY = y
+        dropTarget = hits.firstOrNull { it.item != null && it.item !== folder && it.rect.contains(x, y) }?.rect
+        invalidate()
+    }
+
+    /** Ends the carry. A drop on the dock or back on its own folder changes nothing. */
+    fun endFolderDrag(x: Float, y: Float, dropped: Boolean) {
+        val folder = dragFolder; val app = dragApp
+        pickedUp = false; dragItem = null; dragApp = null; dragFolder = null; dropTarget = null
+        invalidate()
+        if (!dropped || folder == null || app == null || railRect.contains(x, y)) return
+        val hit = hits.firstOrNull { it.rect.contains(x, y) }
+        if (hit != null && (hit.item == null || hit.item === folder)) return
+        val target = hit?.item
+        val at = if (target != null) items.indexOf(target) else minOf(items.size, (page * 2 + 2) * 20)
+        onTakeOut(folder, app, at.coerceIn(0, items.size))
     }
 
     private fun currentLayout() = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
@@ -359,6 +424,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val a = currentLayout()
 
         val contentW = width - dp(a.left)
+        if (tidySpring.running && tidySpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
         var animating = false
         if (animPrev >= 0) {
             val t = (System.nanoTime() - animStart) / 1e9
@@ -404,7 +470,15 @@ class BoardLauncherView(context: Context) : View(context) {
                 canvas.scale(s, s, txx + tw / 2f, tyy + th / 2f)
                 if (elapsed >= BoardTidy.ANIM_MS) tidyItem = null else postInvalidateOnAnimation()
             }
-            drawItemTile(canvas, item, txx, tyy, tw, th)
+            val folder = tidyFolder; val last = tidyApp
+            if (tidySpring.running && folder != null && last != null && isTidyTile(item)) {
+                // the app tile at its normal size, the folder tile over it at the size of the spring
+                tileFor(canvas, last.app, txx, tyy, tw, th)
+                canvas.save()
+                canvas.scale(tidySpring.value, tidySpring.value, txx + tw / 2f, tyy + th / 2f)
+                drawFolderTile(canvas, folder, txx, tyy, tw, th)
+                canvas.restore()
+            } else drawItemTile(canvas, item, txx, tyy, tw, th)
             if (settling) canvas.restore()
             val rect = RectF(x, y, x + tw0, y + th0 + dp(28))
             if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, txx, tyy, tw, th)

@@ -26,6 +26,11 @@ class BoardLauncherActivity : Activity() {
     private var shownCounts: Map<String, Int> = emptyMap()
     private var tidyOffer: List<Pair<String, String>> = emptyList()   // folder name to remaining package
     private var tidyFolders = ""                                      // saved folders when the offer was made
+    private var tidyEntry = -1                                        // saved folder the tidy state was loaded for
+    private var recording = false                                     // the reload shows a tidy that already has its undo step
+    private var barText = ""
+    private var tidyAt = 0L                                           // uptime of the last tidy or undo step
+    private val barLeaf = android.graphics.RectF()
     private val undoBar by lazy {
         BoardUndoBar(this).also {
             addContentView(it, android.widget.FrameLayout.LayoutParams(
@@ -57,8 +62,13 @@ class BoardLauncherActivity : Activity() {
         menu.onHide = { app -> setHidden(app.pkg, true); loadApps() }
         folder = BoardFolder(this, root)
         folder.onChanged = { saveFolders() }
-        folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> renameFolder(f, n.ifBlank { "Folder" }); folder.show(f) } }
-        view.onOpenFolder = { f -> folder.show(f) }
+        folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> renameFolder(f, n.ifBlank { "Folder" }); showFolder(f) } }
+        view.onOpenFolder = { f -> showFolder(f) }
+        view.onTakeOut = { f, app, at -> takeOut(f, app, at) }
+        view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            // a new window size (rotate, fold, split screen): the bar moves to the new last leaf
+            if (barText.isNotEmpty() && (r - l != or - ol || b - t != ob - ot)) view.post { if (undoBar.isOpen) showTidyBar(barText) }
+        }
         view.onLayoutWillChange = { undoSnapshot = snapshotLayout() }
         view.onLayoutChanged = { saveFolders(); showUndo(); keepSnackVisible() }
         view.onDropOnApp = { app -> reopenTidied(app) }
@@ -263,21 +273,154 @@ class BoardLauncherActivity : Activity() {
     }
 
     private fun offerTidyUndo(tidied: List<Pair<String, String>>) {
+        if (recording) return                 // taken out by hand: BoardFolders holds the undo step, takeOut() shows the bar
+        BoardFolders.clearTidyStack()         // one bar, one meaning
         tidyOffer = tidied
         tidyFolders = prefs.getString("folders", "") ?: ""
         view.items.firstOrNull { it is AppItem && it.app.pkg == tidied.first().second }?.let { view.startTidy(it, true) }
-        val text = if (tidied.size == 1) "Folder \"${tidied.first().first}\" tidied" else "${tidied.size} folders tidied"
-        // centred over the leaves: a side rail stays free
-        val side = view.railWidth() / 2
+        showTidyBar(if (tidied.size == 1) "Folder \"${tidied.first().first}\" tidied" else "${tidied.size} folders tidied")
+    }
+
+    /** The one undo bar: centred in the last leaf, so it covers no rail and never lies across the fold. */
+    private fun showTidyBar(text: String) {
+        barText = text
+        view.undoBarLeaf(barLeaf)
+        val side = ((view.width - barLeaf.width()) / 2f).roundToInt().coerceAtLeast(0)
         (undoBar.layoutParams as android.widget.FrameLayout.LayoutParams).apply { leftMargin = side; rightMargin = side }
-        undoBar.translationX = side.toFloat()
-        undoBar.show(text, "Undo", BoardTheme.paper, view.dockGap()) { undoTidy() }
+        undoBar.translationX = barLeaf.centerX() - view.width / 2f
+        undoBar.show(text, "Undo", BoardTheme.paper, (view.height - barLeaf.bottom).roundToInt().coerceAtLeast(0)) { undoTidy() }
+    }
+
+    private fun showUndoBar() {
+        val last = BoardFolders.getTidyStack().lastOrNull() ?: return
+        showTidyBar("Folder \"${last.folderId}\" tidied")
+    }
+
+    /** Forgets every undo step and hides the bar; the home is not changed. */
+    private fun closeUndo() {
+        BoardFolders.clearTidyStack()
+        if (tidyOffer.isNotEmpty() || barText.isNotEmpty()) { tidyOffer = emptyList(); barText = ""; undoBar.close() }
+    }
+
+    // ---- taking an app out of a folder by hand: each tidy is its own undo step (BoardFolders) ----
+    private fun savedFolders(): org.json.JSONArray? {
+        val raw = prefs.getString("folders", "") ?: ""
+        return if (raw.isBlank()) org.json.JSONArray() else runCatching { org.json.JSONArray(raw) }.getOrNull()
+    }
+
+    /**
+     * Gives BoardFolders the saved folders and the order on screen. Only the folder that is changed keeps its name as
+     * key and token: new folders share a default name, and a namesake must never be merged or dropped.
+     */
+    private fun loadTidyState(name: String, pkg: String, focus: FolderItem?, extra: String? = null, at: Int = 0) {
+        val folders = LinkedHashMap<String, List<String>>()
+        tidyEntry = -1
+        parseFolders().forEachIndexed { i, (n, pkgs) ->
+            if (tidyEntry < 0 && n == name && pkg in pkgs) { tidyEntry = i; folders[n] = pkgs } else folders[n + OTHER + i] = pkgs
+        }
+        val order = view.items.map { if (it is FolderItem && it !== focus) tokenOf(it) + OTHER else tokenOf(it) }.toMutableList()
+        if (extra != null) order.add(at.coerceIn(0, order.size), extra)
+        // a pinned app still shows inside its folder, so only apps that are hidden or gone do not count
+        val shown = allApps.map { it.pkg }.toSet()
+        BoardFolders.load(folders, order, folders.values.flatten().filter { it !in shown }.toSet())
+    }
+
+    /** Writes the changed folder and the order in one edit. Every other saved folder stays as it is. */
+    private fun saveTidyState(name: String) {
+        val saved = savedFolders() ?: return
+        val pkgs = BoardFolders.folders()[name]
+        if (pkgs != null) {
+            if (tidyEntry in 0 until saved.length()) saved.getJSONObject(tidyEntry).put("pkgs", org.json.JSONArray(pkgs))
+            else saved.put(org.json.JSONObject().put("name", name).put("pkgs", org.json.JSONArray(pkgs)))
+        }
+        prefs.edit()
+            .putString("folders", saved.toString())
+            .putString("order", BoardFolders.order().joinToString(",") { it.substringBefore(OTHER) })
+            .apply()
+    }
+
+    /** An app carried out of the folder window was dropped on the home, at this place in the items. */
+    private fun takeOut(f: FolderItem, app: BoardApp, at: Int) {
+        if (savedFolders() == null) return                       // unreadable save: change nothing
+        val before = FolderItem(f.name, f.apps.toMutableList())
+        val snapshot = snapshotLayout()
+        // Steps stay in the list while the bar shows and for 10 s after the last one: time to open the next folder.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!undoBar.isOpen && now - tidyAt > STEP_MS) BoardFolders.clearTidyStack()
+        loadTidyState(f.name, app.pkg, f, "a:" + app.pkg, at)
+        if (tidyEntry < 0) return
+        val tidied = BoardFolders.removeApp(f.name, app.pkg)
+        saveTidyState(f.name)
+        recording = tidied
+        loadApps()
+        recording = false
+        if (!tidied) { undoSnapshot = snapshot; showUndo(); keepSnackVisible(); return }
+        tidyOffer = emptyList()
+        tidyAt = now
+        val left = BoardFolders.getTidyStack().lastOrNull()?.tileApp
+        (view.items.firstOrNull { it is AppItem && it.app.pkg == left } as? AppItem)?.let { view.playTidy(it, before, false) }
+        showUndoBar()
+    }
+
+    /** Opens the folder window. It only launches apps, so holding an app there is watched here and carried by the home view. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")   // taps stay with the grid; this only adds the hold
+    private fun showFolder(f: FolderItem) {
+        folder.show(f)
+        val grid = folderGrid(root, f) ?: return
+        var scrim: android.view.View = grid
+        while (scrim.parent !== root) scrim = scrim.parent as? android.view.View ?: return
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        val at = IntArray(2)
+        var downX = 0f; var downY = 0f; var carried = false
+        val pick = Runnable {
+            val app = folderAppAt(grid, downX, downY) ?: return@Runnable
+            carried = true
+            grid.parent?.requestDisallowInterceptTouchEvent(true)
+            scrim.alpha = 0f                                      // the home shows while the app is carried
+            grid.getLocationOnScreen(at); val gx = at[0]; val gy = at[1]
+            view.getLocationOnScreen(at)
+            view.startFolderDrag(f, app, downX + gx - at[0], downY + gy - at[1])
+        }
+        grid.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { carried = false; downX = e.x; downY = e.y; grid.postDelayed(pick, 420) }
+                android.view.MotionEvent.ACTION_MOVE ->
+                    if (carried) { view.getLocationOnScreen(at); view.moveFolderDrag(e.rawX - at[0], e.rawY - at[1]) }
+                    else if (kotlin.math.hypot(e.x - downX, e.y - downY) > slop) grid.removeCallbacks(pick)
+                android.view.MotionEvent.ACTION_UP -> {
+                    grid.removeCallbacks(pick)
+                    if (carried) {
+                        scrim.visibility = android.view.View.GONE; folder.hide()
+                        view.getLocationOnScreen(at); view.endFolderDrag(e.rawX - at[0], e.rawY - at[1], true)
+                    }
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    grid.removeCallbacks(pick)
+                    if (carried) { scrim.alpha = 1f; view.endFolderDrag(0f, 0f, false) }
+                }
+            }
+            carried
+        }
+    }
+
+    private fun folderGrid(v: android.view.View, f: FolderItem): BoardFolder.Grid? {
+        if (v is BoardFolder.Grid) return v.takeIf { it.folder === f }
+        if (v is android.view.ViewGroup) for (i in v.childCount - 1 downTo 0) folderGrid(v.getChildAt(i), f)?.let { return it }
+        return null
+    }
+
+    /** The app under a point of the folder grid: 96 x 92 dp cells, centred, 6 dp from the top, as BoardFolder draws them. */
+    private fun folderAppAt(grid: BoardFolder.Grid, x: Float, y: Float): BoardApp? {
+        val d = resources.displayMetrics.density
+        val col = Math.floor(((x - (grid.width - grid.cols * 96 * d) / 2f) / (96 * d)).toDouble()).toInt()
+        val row = Math.floor(((y - 6 * d) / (92 * d)).toDouble()).toInt()
+        return if (col in 0 until grid.cols && row >= 0) grid.folder.apps.getOrNull(row * grid.cols + col) else null
     }
 
     /** With a side rail both messages sit at the bottom edge: the tidy bar moves up, so each Undo can be reached. */
     private fun keepSnackVisible() {
         val snack = snackView ?: return
-        if (tidyOffer.isEmpty() || !undoBar.isOpen) return
+        if (barText.isEmpty() || !undoBar.isOpen) return
         snack.post {
             val lp = undoBar.layoutParams as android.widget.FrameLayout.LayoutParams
             val clear = root.height - snack.top + (8 * resources.displayMetrics.density).roundToInt()
@@ -285,11 +428,29 @@ class BoardLauncherActivity : Activity() {
         }
     }
 
-    /** Brings tidied folders back. Everything the user changed since then stays as it is. */
+    /** Undo on the bar: the most recent folder taken apart by hand comes back; earlier ones wait for their turn. */
     private fun undoTidy() {
+        val last = BoardFolders.getTidyStack().lastOrNull()
+        if (last == null) { undoOffer(); return }
+        if (savedFolders() == null) return
+        val tile = view.items.firstOrNull { it is AppItem && it.app.pkg == last.tileApp } as? AppItem
+        loadTidyState(last.folderId, last.tileApp, folderWith(last.folderId, last.tileApp))
+        val done = BoardFolders.undoLastTidy()
+        if (done) {
+            saveTidyState(last.folderId)     // saved at once, the motion follows
+            loadApps()
+            val back = folderWith(last.folderId, last.tileApp)
+            if (tile != null && back != null) view.playTidy(tile, back, true)
+        }
+        tidyAt = android.os.SystemClock.uptimeMillis()
+        if (BoardFolders.getTidyStack().isNotEmpty()) showUndoBar() else { barText = ""; undoBar.close() }
+    }
+
+    /** Brings folders back that were tidied because an app was hidden or removed. Everything changed since then stays. */
+    private fun undoOffer() {
         val offer = tidyOffer
         if (offer.isEmpty()) return
-        tidyOffer = emptyList(); undoBar.close()
+        tidyOffer = emptyList(); barText = ""; undoBar.close()
         val raw = prefs.getString("folders", "") ?: ""
         val saved = if (raw.isBlank()) org.json.JSONArray() else runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return
         val before = runCatching { org.json.JSONArray(tidyFolders) }.getOrDefault(org.json.JSONArray())
@@ -318,8 +479,10 @@ class BoardLauncherActivity : Activity() {
 
     /** An app dropped on a leaf that was just tidied goes into the old folder, while Undo is offered. */
     private fun reopenTidied(target: BoardApp): FolderItem? {
-        val name = tidyOffer.firstOrNull { it.second == target.pkg }?.first ?: return null
         if (!undoBar.isOpen) return null
+        val last = BoardFolders.getTidyStack().lastOrNull()
+        val name = (if (last != null) last.folderId.takeIf { last.tileApp == target.pkg }
+                    else tidyOffer.firstOrNull { it.second == target.pkg }?.first) ?: return null
         undoTidy()
         return folderWith(name, target.pkg)
     }
@@ -412,6 +575,7 @@ class BoardLauncherActivity : Activity() {
                     runCatching {
                         val o = org.json.JSONObject(s)
                         prefs.edit().putString("folders", o.optString("folders")).putString("order", o.optString("order")).putString("pins", o.optString("pins")).apply()
+                        closeUndo()      // the undo steps belong to the layout that was just replaced
                         loadApps()
                     }
                 }
@@ -443,6 +607,7 @@ class BoardLauncherActivity : Activity() {
 
     private fun resetHome() {
         prefs.edit().remove("folders").remove("order").apply()
+        closeUndo()
         loadApps()
         android.widget.Toast.makeText(this, "Home layout reset", android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -473,7 +638,7 @@ class BoardLauncherActivity : Activity() {
                 .putString("night", o.optString("night", "system"))
                 .putBoolean("labels", o.optBoolean("labels", true))
                 .apply()
-            applyNight(); loadApps(); view.invalidate()
+            closeUndo(); applyNight(); loadApps(); view.invalidate()
             android.widget.Toast.makeText(this, "Layout restored", android.widget.Toast.LENGTH_SHORT).show()
         }.onFailure { android.widget.Toast.makeText(this, "Restore failed", android.widget.Toast.LENGTH_SHORT).show() }
     }
@@ -517,5 +682,9 @@ class BoardLauncherActivity : Activity() {
         }
     }
 
-    companion object { private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102 }
+    companion object {
+        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102
+        private const val STEP_MS = 10_000L
+        private const val OTHER = "\u0000"   // marks folders that a tidy step must not touch; never saved
+    }
 }

@@ -26,3 +26,61 @@ object BoardAnim {
         v.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(420).withEndAction(onEnd).start()
     }
 }
+
+/** Interruptible folder/tile spring: 1 = folder, 0 = tile. Numbers only, so a frame allocates nothing. */
+class BoardTidySpring {
+    var value = 0f
+        private set
+    var running = false
+        private set
+    private var from = 0f
+    private var fromSpeed = 0f
+    private var speed = 0f
+    private var target = 0f
+    private var startMs = 0L
+
+    /** Starts at rest. */
+    fun start(from: Float, to: Float, nowMs: Long) {
+        value = from
+        speed = 0f
+        aim(to, nowMs)
+    }
+
+    /** Turns round in mid-flight, keeping place and speed. */
+    fun retarget(to: Float, nowMs: Long) {
+        step(nowMs)
+        aim(to, nowMs)
+    }
+
+    private fun aim(to: Float, nowMs: Long) {
+        from = value
+        fromSpeed = speed
+        target = to
+        startMs = nowMs
+        running = true
+    }
+
+    /** Moves to nowMs; true while another frame is needed. */
+    fun step(nowMs: Long): Boolean {
+        if (!running) return false
+        val ms = (nowMs - startMs).coerceAtLeast(0L)
+        if (ms >= DURATION_MS) {
+            value = target
+            speed = 0f
+            running = false
+            return false
+        }
+        val t = ms / 1000f
+        val d = from - target
+        val c = fromSpeed + RATE * d
+        val e = kotlin.math.exp(-RATE * t)
+        value = (target + (d + c * t) * e).coerceIn(0f, 1f)
+        speed = (c - RATE * (d + c * t)) * e
+        return true
+    }
+
+    companion object {
+        const val DURATION_MS = 300L
+        private const val RATE = 30f
+    }
+}
