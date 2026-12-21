@@ -81,6 +81,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var badgePos = "tr"
     private var labelBg = "None"            // None | Pill | Box
     private var iconScale = 1f               // home icon size (0.5..1.5)
+    private var labelScale = 1f               // home label size (Small/Medium/Large)
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -94,6 +95,7 @@ class BoardLauncherView(context: Context) : View(context) {
         badgePos = p.getString("set:badgePos", "tr") ?: "tr"
         labelBg = p.getString("set:homeLabelBg", "None") ?: "None"
         iconScale = (p.getInt("set:homeIconSize", 100).coerceIn(50, 150)) / 100f
+        labelScale = when (p.getString("set:homeLabelSize", "Medium")) { "Small" -> 0.85f; "Large" -> 1.2f; else -> 1f }
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
@@ -513,7 +515,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private val fontScale get() = resources.configuration.fontScale.coerceIn(1f, 1.5f)
 
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
-        txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12) * fontScale
+        txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12) * fontScale * labelScale
         val tint = if (labelColorOverride != 0) labelColorOverride else ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale
