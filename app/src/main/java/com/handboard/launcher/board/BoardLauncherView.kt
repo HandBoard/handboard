@@ -79,6 +79,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var badgeColorOverride = 0      // 0 = use theme rubric
     private var badgeScale = 1f
     private var badgePos = "tr"
+    private var labelBg = "None"            // None | Pill | Box
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -90,6 +91,7 @@ class BoardLauncherView(context: Context) : View(context) {
         badgeColorOverride = runCatching { Color.parseColor(p.getString("set:badgeColor", "") ?: "") }.getOrDefault(0)
         badgeScale = (p.getInt("set:badgeSize", 100).coerceIn(50, 150)) / 100f
         badgePos = p.getString("set:badgePos", "tr") ?: "tr"
+        labelBg = p.getString("set:homeLabelBg", "None") ?: "None"
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
@@ -506,7 +508,18 @@ class BoardLauncherView(context: Context) : View(context) {
         val tint = if (labelColorOverride != 0) labelColorOverride else ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale
-            if (labelShadow) {
+            if (labelBg != "None") {
+                val tw2 = txt.measureText(ln); val padX = dp(5); val padY = dp(2)
+                val l = cx - tw2 / 2 - padX; val r = cx + tw2 / 2 + padX
+                val tp2 = baseline - dp(9) * fontScale - padY; val bt = baseline + dp(3) + padY
+                fill.shader = null; fill.color = paper
+                if (labelBg == "Pill") canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, fill)
+                else canvas.drawRect(l, tp2, r, bt, fill)
+                stroke.color = line; stroke.strokeWidth = px1
+                if (labelBg == "Pill") canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, stroke)
+                else canvas.drawRect(l, tp2, r, bt, stroke)
+            }
+            if (labelShadow && labelBg == "None") {
                 txt.color = halo
                 for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
             }

@@ -18,6 +18,13 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.14.0 — 8 themes** (Classic, Midnight, Paper, Terminal, Blueprint, Sunset, Grape, Mono) + fixed
+  the theme engine so themes actually restyle the launcher.
+- **v0.13.0 — Drawer sort** (A-Z / Z-A / recently installed / updated).
+- **v0.12.0 — Home gestures** (swipe up → drawer, swipe down → notifications).
+- **v0.11.0 — Board-framed widgets** (window chrome around hosted widgets).
+- **v0.10.1 — Labels honor font size** (ADA) · **v0.10.0 — Google Fonts picker** (6 OFL fonts).
+- **v0.9.0 — Phone/foldable bottom dock** · **v0.8.0 — Status bar + animations**.
 - **v0.7.0 — Live Settings previews.** Compact Board preview pinned above each relevant Settings
   page (home / icons / badges / night / dock / motion) that redraws on every change.
 - **v0.6.0 — Accessibility (ADA).** Screen-reader nodes for every home tile / dock pin / folder /
