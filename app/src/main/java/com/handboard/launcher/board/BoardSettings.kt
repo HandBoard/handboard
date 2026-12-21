@@ -3,6 +3,7 @@ package com.handboard.launcher.board
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -17,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -59,6 +61,26 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onApply: (String) -> Unit = {}   // called with a key after any spec value changes
     var version: String = ""
 
+    // --- category metadata: glyph + colours + section (from the design SX map) ---
+    private data class CatMeta(val name: String, val glyph: String, val bg: Int, val fg: Int, val sec: Int)
+    private val CATMETA = listOf(
+        CatMeta("Home screen", "house", 0xFFEC8538.toInt(), Color.WHITE, 0),
+        CatMeta("Home icons", "squares-four", 0xFF2867D8.toInt(), Color.WHITE, 0),
+        CatMeta("Widgets", "puzzle-piece", 0xFF1F7A57.toInt(), Color.WHITE, 0),
+        CatMeta("Dock", "app-window", 0xFF4C6472.toInt(), Color.WHITE, 0),
+        CatMeta("Folders", "folder-simple", 0xFFF3C54A.toInt(), 0xFF3A2C05.toInt(), 0),
+        CatMeta("App drawer", "dots-nine", 0xFF5B3F8C.toInt(), Color.WHITE, 0),
+        CatMeta("Look and feel", "palette", 0xFFD63B52.toInt(), Color.WHITE, 1),
+        CatMeta("Night mode", "moon", 0xFF2A2F5C.toInt(), 0xFFE3DDF6.toInt(), 1),
+        CatMeta("Gestures and inputs", "hand-swipe-right", 0xFF0F5E63.toInt(), Color.WHITE, 1),
+        CatMeta("Notification badges", "bell", 0xFFC22F2F.toInt(), Color.WHITE, 1),
+        CatMeta("Integrations", "plugs-connected", 0xFF3558B0.toInt(), Color.WHITE, 2),
+        CatMeta("Backup and import", "cloud-arrow-up", 0xFF5EA5D6.toInt(), Color.WHITE, 2),
+        CatMeta("Advanced", "wrench", 0xFF383F45.toInt(), 0xFFF3C54A.toInt(), 2),
+        CatMeta("About", "info", 0xFF89979E.toInt(), Color.WHITE, 3),
+    )
+    private fun meta(name: String) = CATMETA.firstOrNull { it.name == name }
+
     // --- navigation state ---
     private var currentCat: String = BoardSettingsSpec.CATEGORIES.first()
     private var query: String = ""
@@ -81,7 +103,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val lp = FrameLayout.LayoutParams(w, (root.height * 0.88f).toInt())
         lp.gravity = Gravity.CENTER; win.layoutParams = lp
 
-        win.addView(TitleBar(act, "Settings") { hide() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(28)))
+        win.addView(TitleBar(act, "Board Settings") { hide() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(28)))
         win.addView(searchBar())
 
         val body = LinearLayout(act); body.orientation = LinearLayout.HORIZONTAL
@@ -116,16 +138,71 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun buildSidebar() {
         if (narrow) { sidebar.removeAllViews(); return }
         sidebar.removeAllViews()
-        BoardSettingsSpec.CATEGORIES.forEach { cat ->
-            val sel = cat == currentCat && query.isEmpty()
-            sidebar.addView(TextView(act).apply {
-                text = catTitle(cat); typeface = if (sel) Typeface.create(boardFont, Typeface.BOLD) else boardFont
-                textSize = 14f; setTextColor(if (sel) BoardTheme.paper else BoardTheme.ink)
-                setPadding(dpi(14), dpi(12), dpi(10), dpi(12))
-                setBackgroundColor(if (sel) BoardTheme.ink else Color.TRANSPARENT)
-                setOnClickListener { currentCat = cat; query = ""; searchField?.setText(""); showingList = false; rebuild() }
-            })
+        sidebar.addView(boardCard())
+        for (sec in 0..3) {
+            CATMETA.filter { it.sec == sec }.forEach { m ->
+                sidebar.addView(sideCatRow(m, m.name == currentCat && query.isEmpty()))
+            }
+            if (sec < 3) sidebar.addView(sideDivider())
         }
+    }
+
+    private fun boardCard(): View {
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(12), dpi(12), dpi(10), dpi(12)); setBackgroundColor(BoardTheme.case)
+        }
+        row.addView(catIconView(CatMeta("Board", "device-tablet", BoardTheme.ink, 0xFFF3C54A.toInt(), 0), dpi(26).toInt()),
+            LinearLayout.LayoutParams(dpi(26).toInt(), dpi(26).toInt()))
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(10), 0, 0, 0) }
+        col.addView(tv("Board", 14f, BoardTheme.ink, true))
+        col.addView(tv("Default home app", 11f, BoardTheme.lo))
+        row.addView(col)
+        return row
+    }
+
+    private fun sideDivider() = View(act).apply {
+        setBackgroundColor(BoardTheme.lo); alpha = 0.3f
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dpi(1).toInt()))
+    }
+
+    private fun sideCatRow(m: CatMeta, sel: Boolean): View {
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(12), dpi(9), dpi(8), dpi(9))
+            setBackgroundColor(if (sel) BoardTheme.ink else Color.TRANSPARENT)
+            setOnClickListener { currentCat = m.name; query = ""; searchField?.setText(""); showingList = false; rebuild() }
+        }
+        row.addView(catIconView(m, dpi(22).toInt()), LinearLayout.LayoutParams(dpi(22).toInt(), dpi(22).toInt()))
+        row.addView(TextView(act).apply {
+            text = m.name; typeface = if (sel) Typeface.create(boardFont, Typeface.BOLD) else boardFont
+            textSize = 13.5f; setTextColor(if (sel) BoardTheme.paper else BoardTheme.ink)
+            setPadding(dpi(10), 0, 0, 0)
+        })
+        return row
+    }
+
+    private fun catIconView(m: CatMeta, px: Int) = ImageView(act).apply {
+        setImageBitmap(catBitmap(m, px)); scaleType = ImageView.ScaleType.FIT_CENTER
+    }
+    private fun catBitmap(m: CatMeta, px: Int): Bitmap {
+        val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = m.bg; c.drawRect(0f, 0f, px.toFloat(), px.toFloat(), p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f); p.color = Color.BLACK
+        c.drawRect(dp(.75f), dp(.75f), px - dp(.75f), px - dp(.75f), p)
+        val gs = (px * 0.64f).toInt().coerceAtLeast(6)
+        val g = BoardArt.glyphBitmap(m.glyph, gs, m.fg)
+        c.drawBitmap(g, (px - gs) / 2f, (px - gs) / 2f, null)
+        return b
+    }
+
+    private fun catHeader(name: String): View {
+        val m = meta(name) ?: return header(name)
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(4), 0, dpi(10)) }
+        row.addView(catIconView(m, dpi(28).toInt()), LinearLayout.LayoutParams(dpi(28).toInt(), dpi(28).toInt()))
+        row.addView(tv(name, 17f, BoardTheme.ink, true).apply { setPadding(dpi(10), 0, 0, 0) })
+        return row
     }
 
     private fun buildDetail() {
@@ -134,7 +211,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         if (narrow && showingList) { buildCategoryList(); return }
 
         if (narrow) detail.addView(backRow("‹  All settings") { showingList = true; rebuild() })
-        detail.addView(header(catTitle(currentCat)))
+        detail.addView(catHeader(currentCat))
         val rows = augmentedRows(currentCat)
         var lastSection = ""
         rows.forEach { r ->
@@ -146,8 +223,15 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
 
     private fun buildCategoryList() {
         detail.addView(header("Settings"))
-        BoardSettingsSpec.CATEGORIES.forEach { cat ->
-            detail.addView(navRow(catTitle(cat), countFor(cat)) { currentCat = cat; showingList = false; rebuild() })
+        for (sec in 0..3) {
+            CATMETA.filter { it.sec == sec }.forEach { m ->
+                detail.addView(rowBase().apply {
+                    addView(catIconView(m, dpi(24).toInt()), LinearLayout.LayoutParams(dpi(24).toInt(), dpi(24).toInt()))
+                    addView(tv(m.name, 15f, BoardTheme.ink).apply { setPadding(dpi(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(tv("›", 18f, BoardTheme.lo))
+                    setOnClickListener { currentCat = m.name; showingList = false; rebuild() }
+                })
+            }
         }
     }
 
@@ -353,21 +437,21 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         }
     }
 
+    // the classic 16-colour palette from the design
     private val palette = listOf(
-        "#FFFFFF" to "White", "#1C1A14" to "Ink", "#DD0806" to "Red", "#0B6CDA" to "Blue",
-        "#1FA055" to "Green", "#F2B21C" to "Yellow", "#8A4BC4" to "Purple", "#F27E1C" to "Orange",
-        "#9B9274" to "Grey", "#000000" to "Black"
+        "#FFFFFF", "#FBF305", "#FF6403", "#DD0806", "#F20884", "#4600A5", "#0000D4", "#02ABEA",
+        "#1FB714", "#006412", "#562C05", "#90713A", "#C0C0C0", "#808080", "#404040", "#000000"
     )
     private fun colorPopup(title: String, current: String, onPick: (String) -> Unit) {
         popup(title) { col ->
             var rowL: LinearLayout? = null
-            palette.forEachIndexed { i, (hex, _) ->
-                if (i % 5 == 0) { rowL = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(4), 0, dpi(4)) }; col.addView(rowL) }
+            palette.forEachIndexed { i, hex ->
+                if (i % 8 == 0) { rowL = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(3), 0, dpi(3)) }; col.addView(rowL) }
                 val sel = hex.equals(current, true)
                 rowL!!.addView(View(act).apply {
                     background = GradientDrawable().apply { setColor(Color.parseColor(hex)); setStroke(dpi(if (sel) 3 else 2), if (sel) BoardTheme.rubric else Color.BLACK) }
                     setOnClickListener { onPick(hex); clearPopups() }
-                }, LinearLayout.LayoutParams(dpi(44), dpi(36)).apply { marginEnd = dpi(8) })
+                }, LinearLayout.LayoutParams(dpi(34), dpi(34)).apply { marginEnd = dpi(6) })
             }
         }
     }
