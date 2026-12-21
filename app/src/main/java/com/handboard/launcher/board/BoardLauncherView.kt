@@ -95,6 +95,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var tidyApp: AppItem? = null
     private var tidyFolder: FolderItem? = null
     private var dockBgOn = true                // Show dock background (Settings, Dock)
+    private var homeLocked = false             // Lock desktop (Settings, Home screen)
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -112,7 +113,11 @@ class BoardLauncherView(context: Context) : View(context) {
         dockScale = (p.getInt("set:dockIconSize", 100).coerceIn(50, 150)) / 100f
         dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
         dockBgOn = p.getBoolean("set:dockBgOn", true)
+        homeLocked = p.getBoolean("set:lock", false)
     }
+
+    /** A drag on a locked home changes nothing; a screen reader says why. */
+    private fun refuseDrag() = announceForAccessibility("Home screen is locked")
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
 
@@ -169,6 +174,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
     fun moveFolderDrag(x: Float, y: Float) {
         val folder = dragFolder ?: return
+        if (!BoardLock.follows(homeLocked)) return
         dragX = x; dragY = y
         dropTarget = hits.firstOrNull { it.item != null && it.item !== folder && it.rect.contains(x, y) }?.rect
         invalidate()
@@ -179,7 +185,9 @@ class BoardLauncherView(context: Context) : View(context) {
         val folder = dragFolder; val app = dragApp
         pickedUp = false; dragItem = null; dragApp = null; dragFolder = null; dropTarget = null
         invalidate()
-        if (!dropped || folder == null || app == null || railRect.contains(x, y)) return
+        if (!dropped || folder == null || app == null) return
+        if (!BoardLock.follows(homeLocked)) { refuseDrag(); return }
+        if (railRect.contains(x, y)) return
         val hit = hits.firstOrNull { it.rect.contains(x, y) }
         if (hit != null && (hit.item == null || hit.item === folder)) return
         val target = hit?.item
@@ -292,6 +300,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (moved) return@Runnable
         if (h != null && (h.item != null || h.app != null)) {
             pickedUp = true; dragItem = h.item; dragApp = h.app; tidyItem = null
+            dragX = downX; dragY = downY   // a locked tile gets no move, so it is lifted where it was held
             dragFromDock = (h.item == null && h.app != null) // picked up from the rail/dock
             haptic()
             pressed = null; invalidate()
@@ -312,9 +321,11 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (pickedUp) {
-                    dragX = e.x; dragY = e.y
-                    dropTarget = hits.firstOrNull { it.item != null && it.item !== dragItem && it.rect.contains(e.x, e.y) }?.rect
-                    invalidate()
+                    if (BoardLock.follows(homeLocked)) {
+                        dragX = e.x; dragY = e.y
+                        dropTarget = hits.firstOrNull { it.item != null && it.item !== dragItem && it.rect.contains(e.x, e.y) }?.rect
+                        invalidate()
+                    }
                 } else if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
                     moved = true; handler.removeCallbacks(pickup); pressed = null; invalidate()
                 }
@@ -322,11 +333,13 @@ class BoardLauncherView(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(pickup)
                 if (pickedUp) {
-                    if (hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) < slop) {
+                    when (BoardLock.onRelease(homeLocked, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()), slop.toDouble())) {
                         // held in place -> context menu (apps) or open (folder)
-                        dragApp?.let { onAppLongPress(it, e.x, e.y) }
+                        BoardLock.Release.MENU -> dragApp?.let { onAppLongPress(it, e.x, e.y) }
                             ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) }
-                    } else drop(e.x, e.y)
+                        BoardLock.Release.DROP -> drop(e.x, e.y)
+                        BoardLock.Release.NOTHING -> refuseDrag()
+                    }
                 } else if (moved) {
                     val dx = e.x - downX; val dy = e.y - downY
                     if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
