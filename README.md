@@ -7,6 +7,26 @@ app index, widgets, night mode, notification badges and a growing theme system.
 The default "Classic" look is the first of many **themes** — the theme engine lets you build your own
 themes, use fonts from Google Fonts, and apply icon packs.
 
+## Screenshots
+| Home | Settings | Controls |
+|---|---|---|
+| ![Home](docs/screenshots/home-v2.png) | ![Settings](docs/screenshots/settings-home.png) | ![Notification badges](docs/screenshots/settings-badges.png) |
+
+Live clock + today's calendar glyph, a manageable cream dock, and the full searchable Settings panel
+(14 categories, every Board-styled control type).
+
+## Updates
+Releases: https://github.com/HandBoard/handboard/releases
+
+- **v3 — Full Settings panel.** Data-driven Settings from the design spec: 14 categories, live search,
+  every control type (toggle / select / stepper / slider / colour / action / info), responsive
+  sidebar↔master-detail. Live-wired: theme, night, labels, badge colour/size, label shadow/colour/
+  lines, haptics, hidden apps, backup/restore. Other controls persist, ready for their feature.
+- **v2 — Theme engine + accessible font.** Classic / Midnight / Paper themes with day & night palettes;
+  default font switched to **Jersey 25** (OFL) for legibility; clean HandBoard branding + licensing.
+- **v1 — Launcher shell.** Home grid, manageable dock (no grid duplicates), folders, all-apps index +
+  search, long-press menu, live clock + calendar, night mode, badges, widget hosting, backup, undo.
+
 ## Modules / key files
 `app/src/main/java/com/handboard/launcher/board/`
 - `BoardEngine.kt` — layout engine (passes all layout vectors + a 446,988-combination overflow sweep)
@@ -14,8 +34,9 @@ themes, use fonts from Google Fonts, and apply icon packs.
 - `BoardThemes.kt` / `BoardTheme.kt` — the theme engine + active tokens
 - `BoardWallpaper.kt` — dithered gradient wallpaper
 - `BoardLauncherActivity.kt` / `BoardLauncherView.kt` — the home (registered HOME app)
-- `BoardIndex.kt` (all-apps), `BoardFolder.kt`, `BoardMenu.kt`, `BoardSettings.kt`, `BoardMargin.kt` (widgets),
+- `BoardIndex.kt` (all-apps), `BoardFolder.kt`, `BoardMenu.kt`, `BoardMargin.kt` (widgets),
   `BoardNotifications.kt`, `BoardPrompt.kt`
+- `BoardSettings.kt` / `BoardSettingsSpec.kt` — the full data-driven Settings panel + its generated spec
 
 See `BACKLOG.md` for the roadmap and `LICENSES.md` for third-party attributions.
 
