@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.21.0 — Dim wallpaper setting darkens the home screen at once** (the Dim wallpaper switch and the Dim amount slider in Settings now darken the wallpaper on the home screen, at the same strength the Settings preview shows. Off by default, so an untouched install looks as before).
 - **v0.20.0 — Tidy folders** (a folder left with one app goes away and the app takes its place on the home grid).
 - **v0.19.0 — Accessible Settings** (ADA) · **v0.18.0 — Dock icon size** · **v0.17.0 — Label size** · **v0.16.1 — Reduce-motion for paging and launch** · **v0.16.0 — Icon size**.
 - **v0.14.0 — 8 themes** (Classic, Midnight, Paper, Terminal, Blueprint, Sunset, Grape, Mono) + fixed
