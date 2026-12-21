@@ -36,7 +36,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d)
     private fun dpi(v: Number) = dp(v).toInt()
-    private val boardFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val boardFont = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val prefs = act.getSharedPreferences("board", Activity.MODE_PRIVATE)
 
     private var overlay: View? = null
@@ -60,6 +60,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onBackup: () -> Unit = {}
     var onRestore: () -> Unit = {}
     var onApply: (String) -> Unit = {}
+    var onFontSelect: (String) -> Unit = {}
     var version: String = ""
 
     // --- category metadata: glyph + colours + section (from the design SX map) ---
@@ -353,6 +354,9 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         if (cat == "Look and feel" && themes.isNotEmpty())
             base.add(0, BoardSettingsSpec.Row(listOf("Look and feel", "Theme"), "select", "theme", "Theme",
                 getTheme(), opts = themes.map { it.first to it.second }, live = "theme"))
+        if (cat == "Look and feel")
+            base.add(1, BoardSettingsSpec.Row(listOf("Look and feel", "Theme"), "select", "uiFont", "Font",
+                BoardThemes.fontAsset(), opts = BoardThemes.FONTS.map { it.second to it.first }, live = "font"))
         if (cat == "App drawer")
             base.add(BoardSettingsSpec.Row(listOf("App drawer", "Hide apps", "Hidden apps"), "action", "manageHidden",
                 "Manage hidden apps (${hiddenCount()})", null))
@@ -377,6 +381,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun writeStr(r: BoardSettingsSpec.Row, v: String) {
         when (r.key) {
             "night" -> setNight(v); "theme" -> setTheme(v)
+            "uiFont" -> { onFontSelect(v); return }
             "badgeStyle" -> { prefs.edit().putString(pkey("badgeStyle"), v).apply(); setBadgesOn(!v.equals("none", true) && !v.equals("off", true)) }
             else -> prefs.edit().putString(pkey(r.key ?: ""), v).apply()
         }

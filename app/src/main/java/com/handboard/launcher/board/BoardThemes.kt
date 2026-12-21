@@ -59,12 +59,31 @@ object BoardThemes {
     var active: Def = MAC
         private set
 
+    /** Bundled fonts (all OFL, from Google Fonts): display name -> asset file. */
+    val FONTS = listOf(
+        "Jersey 25" to "jersey25.ttf",
+        "Silkscreen" to "silk.ttf",
+        "Pixelify Sans" to "pixelifysans.ttf",
+        "Press Start 2P" to "pressstart2p.ttf",
+        "VT323" to "vt323.ttf",
+        "DotGothic16" to "dotgothic16.ttf",
+    )
+    /** A user font choice that overrides the theme's font app-wide (null = use the theme's font). */
+    var fontOverride: String? = null
+        private set
+    fun fontAsset(): String = fontOverride ?: active.font
+
     fun load(prefs: SharedPreferences) {
         val id = prefs.getString("theme", "classic")
         active = builtIn.firstOrNull { it.id == id } ?: MAC
+        fontOverride = prefs.getString("fontOverride", null)
     }
     fun select(id: String, prefs: SharedPreferences) {
         active = builtIn.firstOrNull { it.id == id } ?: MAC
         prefs.edit().putString("theme", active.id).apply()
+    }
+    fun selectFont(asset: String?, prefs: SharedPreferences) {
+        fontOverride = asset
+        prefs.edit().apply { if (asset == null) remove("fontOverride") else putString("fontOverride", asset) }.apply()
     }
 }

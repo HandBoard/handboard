@@ -22,7 +22,7 @@ class BoardPreview(ctx: Context, private val kind: String) : View(ctx) {
     private val d = resources.displayMetrics.density
     private fun dp(v: Number) = v.toFloat() * d
     private val prefs = ctx.getSharedPreferences("board", Context.MODE_PRIVATE)
-    private val font = runCatching { Typeface.createFromAsset(ctx.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val font = runCatching { Typeface.createFromAsset(ctx.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bmpPaint = Paint().apply { isFilterBitmap = false }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; textAlign = Paint.Align.CENTER }

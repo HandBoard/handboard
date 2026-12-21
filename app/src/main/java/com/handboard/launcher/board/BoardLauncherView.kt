@@ -48,7 +48,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private val halo get() = BoardTheme.halo
     private val line = BoardTheme.line
 
-    private val chicago = runCatching { Typeface.createFromAsset(context.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val chicago = runCatching { Typeface.createFromAsset(context.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago }

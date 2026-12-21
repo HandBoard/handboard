@@ -55,6 +55,7 @@ class BoardLauncherActivity : Activity() {
         settings.themes = BoardThemes.builtIn.map { it.id to it.name }
         settings.getTheme = { BoardThemes.active.id }
         settings.setTheme = { id -> BoardThemes.select(id, prefs); BoardWallpaper.invalidate(); recreate() }
+        settings.onFontSelect = { asset -> BoardThemes.selectFont(asset, prefs); recreate() }
         settings.getNight = { prefs.getString("night", "system")!! }
         settings.setNight = { v -> prefs.edit().putString("night", v).apply(); applyNight(); view.invalidate() }
         settings.getLabels = { prefs.getBoolean("labels", true) }
@@ -271,7 +272,7 @@ class BoardLauncherActivity : Activity() {
     private fun showUndo() {
         snackHandler.removeCallbacksAndMessages(null)
         snackView?.let { root.removeView(it) }
-        val chic = runCatching { android.graphics.Typeface.createFromAsset(assets, BoardThemes.active.font) }.getOrNull()
+        val chic = runCatching { android.graphics.Typeface.createFromAsset(assets, BoardThemes.fontAsset()) }.getOrNull()
         val d = resources.displayMetrics.density; fun dpi(v: Int) = (v * d).toInt()
         val pill = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL

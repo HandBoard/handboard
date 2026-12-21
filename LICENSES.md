@@ -22,6 +22,9 @@ Bundled in `app/src/main/assets/`:
 - **Silkscreen** — © Jason Kottke, OFL 1.1
 - **Pixelify Sans** — OFL 1.1
 - **VT323** — © Peter Hull, OFL 1.1
+- **Press Start 2P** — © CodeMan38, OFL 1.1
+- **Pixelify Sans** — OFL 1.1
+- **DotGothic16** — © Fontworks, OFL 1.1
 
 The SIL Open Font License permits commercial use, bundling, and modification. Full text:
 https://openfontlicense.org/

@@ -19,7 +19,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
 
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d).toInt()
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private val paper get() = BoardTheme.paper
     private val ink get() = BoardTheme.ink
     private val rubric get() = BoardTheme.rubric

@@ -27,7 +27,7 @@ class BoardMargin(
 ) {
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d)
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
     private var overlay: View? = null
     private var stack: LinearLayout? = null
     val isOpen get() = overlay != null

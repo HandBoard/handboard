@@ -14,7 +14,7 @@ import android.widget.TextView
 class BoardPrompt(private val act: Activity, private val root: FrameLayout) {
     private val d = act.resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * d).toInt()
-    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val chicago = runCatching { Typeface.createFromAsset(act.assets, BoardThemes.fontAsset()) }.getOrDefault(Typeface.MONOSPACE)
 
     fun show(title: String, initial: String, onOk: (String) -> Unit) {
         val scrim = FrameLayout(act); scrim.setBackgroundColor(BoardTheme.scrim); scrim.setOnClickListener { root.removeView(scrim) }
