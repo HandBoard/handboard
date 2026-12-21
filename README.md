@@ -18,6 +18,9 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases
 
+- **v4 — Settings fidelity.** Colored bitmap category icons, Board / Default-home card, section
+  dividers, "Board Settings" title, per-page category icon, and the classic 16-colour palette —
+  matching the design handover.
 - **v3 — Full Settings panel.** Data-driven Settings from the design spec: 14 categories, live search,
   every control type (toggle / select / stepper / slider / colour / action / info), responsive
   sidebar↔master-detail. Live-wired: theme, night, labels, badge colour/size, label shadow/colour/
