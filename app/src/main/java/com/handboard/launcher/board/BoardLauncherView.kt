@@ -486,11 +486,13 @@ class BoardLauncherView(context: Context) : View(context) {
         hits.add(Hit(RectF(ax, ay, ax + aw, ay + ah), null, null, onAz))
     }
 
+    private val fontScale get() = resources.configuration.fontScale.coerceIn(1f, 1.5f)
+
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
-        txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12)
+        txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12) * fontScale
         val tint = if (labelColorOverride != 0) labelColorOverride else ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
-            val baseline = top + dp(11) + i * dp(13)
+            val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale
             if (labelShadow) {
                 txt.color = halo
                 for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
