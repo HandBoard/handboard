@@ -82,6 +82,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var labelBg = "None"            // None | Pill | Box
     private var iconScale = 1f               // home icon size (0.5..1.5)
     private var labelScale = 1f               // home label size (Small/Medium/Large)
+    private var dockScale = 1f                 // dock icon size (0.5..1.5)
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -96,6 +97,7 @@ class BoardLauncherView(context: Context) : View(context) {
         labelBg = p.getString("set:homeLabelBg", "None") ?: "None"
         iconScale = (p.getInt("set:homeIconSize", 100).coerceIn(50, 150)) / 100f
         labelScale = when (p.getString("set:homeLabelSize", "Medium")) { "Small" -> 0.85f; "Large" -> 1.2f; else -> 1f }
+        dockScale = (p.getInt("set:dockIconSize", 100).coerceIn(50, 150)) / 100f
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
@@ -435,6 +437,7 @@ class BoardLauncherView(context: Context) : View(context) {
         var size = 64
         if (n > 0) {
             size = ((maxLen - (n - 1) * gap - (topPad + sepBlock + azGap)) / (n + 1)).coerceIn(30, 64)
+            size = (size * dockScale).toInt().coerceIn(26, (maxLen / (n + 1)).coerceAtMost(80))
             if (size <= 34) gap = 8
         }
         val tileH = size; val tileW = (size * 60f / 64f)
@@ -475,7 +478,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val count = n + 1 // + A-Z
         val usableW = a.usable.toFloat(); val side = 24f; val gap = 16f; val sepW = 20f
         val barMax = usableW - 2 * side
-        val size = ((barMax - (count - 1) * gap - sepW) / count).coerceIn(40f, 64f)
+        val size = (((barMax - (count - 1) * gap - sepW) / count) * dockScale).coerceIn(32f, (barMax / count).coerceAtMost(80f))
         val tileH = size; val tileW = size * 60f / 64f
         // sequential layout (dp): pins, dashed sep, A-Z
         val xs = ArrayList<Float>(); var cur = 0f
