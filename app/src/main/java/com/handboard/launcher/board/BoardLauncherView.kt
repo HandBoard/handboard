@@ -304,6 +304,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (!animating) drawScreen(canvas, a, page, 0f, true)
 
         drawRail(canvas, a)
+        drawBottomDock(canvas, a)
         drawDots(canvas, a)
         if (pickedUp) drawDragging(canvas, a)
         if (animPrev >= 0) postInvalidateOnAnimation()
@@ -438,6 +439,50 @@ class BoardLauncherView(context: Context) : View(context) {
         fill.color = BoardTheme.railFill; canvas.drawRect(ax, ay, ax + aw, ay + ah, fill)
         stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(ax, ay, ax + aw, ay + ah, stroke)
         txt.color = BoardTheme.railInk; txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(size * 0.34f); canvas.drawText("A–Z", ax + aw / 2, ay + ah / 2 + dp(size * 0.13f), txt)
+        hits.add(Hit(RectF(ax, ay, ax + aw, ay + ah), null, null, onAz))
+    }
+
+    /** The dock as a horizontal bar near the bottom — used on tall screens (phones, folded/portrait). */
+    private fun drawBottomDock(canvas: Canvas, a: BoardEngine.Layout) {
+        if (a.shelf != "bottom") return
+        val show = pins; val n = show.size
+        val count = n + 1 // + A-Z
+        val usableW = a.usable.toFloat(); val side = 24f; val gap = 16f; val sepW = 20f
+        val barMax = usableW - 2 * side
+        val size = ((barMax - (count - 1) * gap - sepW) / count).coerceIn(40f, 64f)
+        val tileH = size; val tileW = size * 60f / 64f
+        // sequential layout (dp): pins, dashed sep, A-Z
+        val xs = ArrayList<Float>(); var cur = 0f
+        show.forEach { xs.add(cur); cur += tileW + gap }
+        val sepX = cur; cur += sepW + gap
+        val azX = cur; cur += tileW
+        val contentW = cur
+        val barW = contentW + 24f; val barH = tileH + 20f
+        val barX = a.left + (usableW - barW) / 2f
+        val barY = a.H - a.underShelf - barH - 8f
+        val innerX = barX + 12f; val ty = barY + (barH - tileH) / 2f
+        // bar: hard shadow + cream fill + bevel + black edge (mirrors the rail)
+        val bx = dp(barX); val by = dp(barY); val bw = dp(barW); val bh = dp(barH)
+        fill.shader = null; fill.color = line; canvas.drawRect(bx + 3 * px1, by + 3 * px1, bx + bw + 3 * px1, by + bh + 3 * px1, fill)
+        fill.color = BoardTheme.railFill; canvas.drawRect(bx, by, bx + bw, by + bh, fill)
+        fill.color = BoardTheme.railHi; canvas.drawRect(bx + px1, by + px1, bx + bw - px1, by + 2 * px1, fill); canvas.drawRect(bx + px1, by + px1, bx + 2 * px1, by + bh - px1, fill)
+        fill.color = BoardTheme.railLo; canvas.drawRect(bx + px1, by + bh - 2 * px1, bx + bw - px1, by + bh - px1, fill); canvas.drawRect(bx + bw - 2 * px1, by + px1, bx + bw - px1, by + bh - px1, fill)
+        stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(bx + px1 / 2, by + px1 / 2, bx + bw - px1 / 2, by + bh - px1 / 2, stroke)
+        show.forEachIndexed { i, app ->
+            val tx = dp(innerX + xs[i]); val tyy = dp(ty)
+            tileFor(canvas, app, tx, tyy, dp(tileW), dp(tileH))
+            if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), tyy, dp(12))
+            hits.add(Hit(RectF(tx, tyy, tx + dp(tileW), tyy + dp(tileH)), null, app, {}))
+        }
+        // dashed vertical separator
+        stroke.color = BoardTheme.railLo; stroke.strokeWidth = px1; stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(2 * px1, 2 * px1), 0f)
+        canvas.drawLine(dp(innerX + sepX + sepW / 2), dp(ty + 8), dp(innerX + sepX + sepW / 2), dp(ty + tileH - 8), stroke); stroke.pathEffect = null
+        // A-Z key
+        val ax = dp(innerX + azX); val ay = dp(ty); val aw = dp(tileW); val ah = dp(tileH)
+        fill.color = BoardTheme.railFill; canvas.drawRect(ax, ay, ax + aw, ay + ah, fill)
+        stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(ax, ay, ax + aw, ay + ah, stroke)
+        txt.color = BoardTheme.railInk; txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(size * 0.34f)
+        canvas.drawText("A–Z", ax + aw / 2, ay + ah / 2 + dp(size * 0.13f), txt)
         hits.add(Hit(RectF(ax, ay, ax + aw, ay + ah), null, null, onAz))
     }
 
