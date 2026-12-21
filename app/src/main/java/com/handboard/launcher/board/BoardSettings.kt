@@ -93,7 +93,9 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private lateinit var mainCol: LinearLayout
     private lateinit var sbody: LinearLayout
     private lateinit var mbarHolder: FrameLayout
+    private lateinit var previewHolder: FrameLayout
     private lateinit var detail: LinearLayout
+    private var currentPreview: BoardPreview? = null
     private var searchField: EditText? = null
 
     fun show() {
@@ -131,8 +133,10 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         mbarHolder = FrameLayout(act).apply { setBackgroundColor(BoardTheme.case) }
         val mbarSep = View(act).apply { setBackgroundColor(Color.BLACK) }
         detail = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(12), dpi(16), dpi(24)) }
+        previewHolder = FrameLayout(act).apply { setBackgroundColor(BoardTheme.paper); setPadding(dpi(12), dpi(10), dpi(12), dpi(6)) }
         mainCol.addView(mbarHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48)))
         mainCol.addView(mbarSep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(2)))
+        mainCol.addView(previewHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         mainCol.addView(ScrollView(act).apply { isFillViewport = true; addView(detail) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         if (narrow) {
@@ -268,7 +272,31 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         isClickable = true; setOnClickListener { onClick() }
     }
 
+    private fun previewKind(): String? = when {
+        query.isNotEmpty() -> null
+        currentCat == "Home screen" && (subPage == null || subPage == "Desktop grid") -> "home"
+        currentCat == "Home icons" -> "icons"
+        currentCat == "Notification badges" -> "badges"
+        currentCat == "Night mode" -> "night"
+        currentCat == "Dock" -> "dock"
+        currentCat == "Look and feel" && subPage == null -> "motion"
+        else -> null
+    }
+
+    private fun buildPreview() {
+        previewHolder.removeAllViews()
+        currentPreview = null
+        if (narrow && showingList) { previewHolder.visibility = View.GONE; return }
+        val kind = previewKind()
+        if (kind == null) { previewHolder.visibility = View.GONE; return }
+        previewHolder.visibility = View.VISIBLE
+        val pv = BoardPreview(act, kind)
+        currentPreview = pv
+        previewHolder.addView(pv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
     private fun buildDetail() {
+        buildPreview()
         detail.removeAllViews()
         val rows = augmentedRows(currentCat)
         val sub = subPage
@@ -334,7 +362,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun readInt(r: BoardSettingsSpec.Row) = prefs.getInt(pkey(r.key ?: ""), (r.def as? Number)?.toInt() ?: r.min)
     private fun writeBool(r: BoardSettingsSpec.Row, v: Boolean) {
         when (r.key) { "names" -> setLabels(v); "badgesOn" -> setBadgesOn(v); else -> prefs.edit().putBoolean(pkey(r.key ?: ""), v).apply() }
-        r.key?.let(onApply)
+        r.key?.let(onApply); currentPreview?.invalidate()
     }
     private fun writeStr(r: BoardSettingsSpec.Row, v: String) {
         when (r.key) {
@@ -342,9 +370,9 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             "badgeStyle" -> { prefs.edit().putString(pkey("badgeStyle"), v).apply(); setBadgesOn(!v.equals("none", true) && !v.equals("off", true)) }
             else -> prefs.edit().putString(pkey(r.key ?: ""), v).apply()
         }
-        r.key?.let(onApply)
+        r.key?.let(onApply); currentPreview?.invalidate()
     }
-    private fun writeInt(r: BoardSettingsSpec.Row, v: Int) { prefs.edit().putInt(pkey(r.key ?: ""), v).apply(); r.key?.let(onApply) }
+    private fun writeInt(r: BoardSettingsSpec.Row, v: Int) { prefs.edit().putInt(pkey(r.key ?: ""), v).apply(); r.key?.let(onApply); currentPreview?.invalidate() }
 
     // ================= row renderers =================
     private fun renderRow(r: BoardSettingsSpec.Row): View = when (r.type) {

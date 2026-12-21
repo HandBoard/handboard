@@ -61,3 +61,19 @@ every feature finished to a super-senior product-designer bar. Shipped in bolts 
 - Every actionable element has an accessibility label.
 - **Model each feature from the user's mental model** (e.g. dock ≠ grid) — before shipping, ask
   "what would the user expect this to also do / not do?" and add it here.
+
+## Design-chat decisions (reviewed with the design Claude)
+- **Previews:** every relevant Settings page shows a live preview that updates on each change
+  (incl. each slider step). Home root + Desktop grid → home preview; Home icons → icon preview;
+  App drawer root/grid/groups → drawer preview; Icon style → shape preview; Widgets Look/menu →
+  widget/menu preview; Dock root + Background style → dock preview; Folders → folder/window;
+  Motion (animated), System bars, Night, Gestures, Badges each own. On this 601dp device, root-page
+  previews must be COMPACT and sticky above the scrolling rows.
+- **Widgets:** don't build bespoke Weather/Agenda (demo art). Draw the Board window frame
+  (title bar + app label + border + bevel) around every HOSTED widget. Then first-party providers:
+  Agenda (calendar read) → Notes/Battery (no network) → Weather (needs data) last.
+- **Status bar:** keep the system bar, neutral. Run edge-to-edge with transparent bars; set icons
+  light/dark to match theme. Pass the REAL top inset into the engine (not a fixed 28dp).
+- **Animations:** `grow` spring (stiffness 300, damping 0.88); open 620ms with corner step 6→0;
+  close 420ms; INSTANT under Reduce motion. Folders/Index/Settings grow from the launch point
+  (Settings from its icon / the Board card). Tile art blue is #0000D3; picker blue #0000D4.
