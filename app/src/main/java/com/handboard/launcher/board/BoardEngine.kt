@@ -162,3 +162,53 @@ object BoardEngine {
         )
     }
 }
+
+enum class BoardMutationKind { MOVE, DELETE, AUTO_TIDY }
+data class BoardUndoEntry(val kind: BoardMutationKind, val label: String, val timestampMs: Long)
+/** The layout undo restores: tile order and folder contents, deep-copied. */
+data class BoardUndoState(val tokens: List<String>, val folders: Map<String, List<String>>)
+data class BoardUndoResult(val reverted: Boolean, val kind: BoardMutationKind?, val elapsedMs: Long, val board: BoardUndoState? = null)
+
+private var undoSnapshot: BoardUndoState? = null
+private var undoEntry: BoardUndoEntry? = null
+
+private fun deepCopy(s: BoardUndoState) = BoardUndoState(s.tokens.toList(), s.folders.mapValues { it.value.toList() })
+
+/** Keeps one snapshot of the board before an accepted mutation; a new one replaces it. */
+@Suppress("UnusedReceiverParameter")
+fun BoardEngine.captureUndoPoint(kind: BoardMutationKind, label: String, nowMs: Long, board: BoardUndoState) {
+    undoSnapshot = deepCopy(board)
+    undoEntry = BoardUndoEntry(kind, label, nowMs)
+}
+
+/** Records the folder state before an auto-tidy collapse. */
+fun BoardEngine.recordAutoTidyUndo(folderId: String, nowMs: Long, board: BoardUndoState) =
+    captureUndoPoint(BoardMutationKind.AUTO_TIDY, "Folder $folderId tidied", nowMs, board)
+
+/** The entry that undo would revert, or null. */
+@Suppress("UnusedReceiverParameter")
+fun BoardEngine.peekUndoEntry(): BoardUndoEntry? = undoEntry
+
+/** True while one snapshot is held. */
+@Suppress("UnusedReceiverParameter")
+fun BoardEngine.canUndo(): Boolean = undoSnapshot != null
+
+/** Returns the snapshot as a copy and clears the entry. The caller saves result.board. */
+@Suppress("UNUSED_PARAMETER", "UnusedReceiverParameter")
+fun BoardEngine.undoLastMutation(nowMs: Long): BoardUndoResult {
+    val start = System.nanoTime()
+    val snap = undoSnapshot
+    val entry = undoEntry
+    if (snap == null || entry == null) return BoardUndoResult(false, null, 0L)
+    undoSnapshot = null
+    undoEntry = null
+    val board = deepCopy(snap)
+    return BoardUndoResult(true, entry.kind, (System.nanoTime() - start) / 1_000_000L, board)
+}
+
+/** Forgets the snapshot; the board is not changed. */
+@Suppress("UnusedReceiverParameter")
+fun BoardEngine.clearUndoHistory() {
+    undoSnapshot = null
+    undoEntry = null
+}

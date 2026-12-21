@@ -161,6 +161,173 @@ class BoardLauncherView(context: Context) : View(context) {
         out.set(left, 0f, left + dp(a.L), (height - dockGap()).toFloat())
     }
 
+    // ---- undo toast: drawn here, stepped once per frame, placed per form factor (BoardUndoToast) ----
+    /** A tap or an upward swipe on the toast asked for the last change to be taken back. */
+    var onUndoToast: (() -> Unit)? = null
+    private var toast: UndoToastAnimState? = null
+    private var toastGeo: UndoToastGeometry? = null
+    private val toastRect = RectF()
+    private val toastAction = RectF()
+    private val toastBounds = Rect()
+    private var toastText = ""
+    private var toastStepAt = 0L
+    private var toastDown = false
+    private var toastDragged = false
+    private var toastDownY = 0f
+    private var toastLastY = 0f
+    private val toastShown get() = toast.let { it != null && it.phase != UndoToastPhase.HIDDEN }
+    private val toastFocus get() = toastShown && toast?.focusReady == true
+    private fun toastTextSize() = dp(15) * resources.configuration.fontScale.coerceIn(1f, 2f)
+
+    /** Shows the toast for this change; a toast that is already up is replaced. */
+    fun showUndoToast(entry: BoardUndoEntry, nowMs: Long) {
+        toast = createUndoToastState(entry.label, nowMs)
+        toastStepAt = nowMs
+        toastDown = false
+        placeUndoToast()
+        postInvalidateOnAnimation()
+    }
+
+    /** Hides the toast, with its short fade or at once. The home is not changed. */
+    fun dismissUndoToast(animated: Boolean) {
+        val s = toast ?: return
+        toastDown = false
+        toast = if (animated && !reduceMotion && s.phase != UndoToastPhase.HIDDEN)
+            s.copy(phase = UndoToastPhase.DISMISSING, progress = 0f, dragOffsetPx = 0f, expiresAtMs = android.os.SystemClock.uptimeMillis(), focusReady = false)
+        else null
+        invalidate()
+    }
+
+    /** Works out where the toast sits. Called on a new size (rotate, fold, split screen) and when it is shown, never per frame. */
+    private fun placeUndoToast() {
+        if (width == 0 || height == 0) { toastGeo = null; return }
+        val a = currentLayout()
+        val rail = a.shelf == "rail"
+        val twoLeaves = a.leafXs.size >= 2
+        val form = if (rail) BoardFormFactor.TABLET else if (twoLeaves) BoardFormFactor.FOLDABLE else BoardFormFactor.PHONE
+        // the seam is the gap between the last two leaves; with a side rail the bar ends above the system bar
+        val hingeRight = if (twoLeaves) dp(a.leafXs.last()) else 0f
+        val hingeLeft = if (twoLeaves) dp(a.leafXs[a.leafXs.size - 2] + a.L) else 0f
+        val g = computeUndoToastGeometry(
+            width, if (rail) height - dp(a.underRail).roundToInt() else height,
+            (height - dockGap()).toFloat(), dp(a.left), hingeLeft, hingeRight,
+            density, resources.configuration.fontScale, form
+        )
+        toastGeo = g
+        toastRect.set(g.containerLeft, g.containerTop, g.containerRight, g.containerBottom)
+        toastAction.set(g.actionLeft, g.actionTop, g.actionRight, g.actionBottom)
+        toastAction.round(toastBounds)
+        val size = txt.textSize
+        txt.textSize = toastTextSize()
+        toastText = ellipsize(toast?.label ?: "", (toastAction.left - toastRect.left - dp(24)).coerceAtLeast(0f))
+        txt.textSize = size
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (toast != null) placeUndoToast()
+    }
+
+    /** The upward swipe or the tap was accepted: a light tick, then the owner of the layout takes the change back. */
+    private fun commitUndoToast() {
+        if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        if (reduceMotion) toast = null
+        onUndoToast?.invoke()
+    }
+
+    /**
+     * Touches on the toast. False, and nothing changed, while it is hidden or the touch starts outside it.
+     * A tap on Undo or a swipe up of 96 dp takes the change back, a swipe down hides the toast.
+     */
+    fun handleUndoToastTouch(action: Int, x: Float, y: Float, nowMs: Long): Boolean {
+        if (action == MotionEvent.ACTION_DOWN) {
+            toastDown = toastShown && toastGeo != null && toastRect.contains(x, y)
+            toastDragged = false; toastDownY = y; toastLastY = y
+            return toastDown
+        }
+        if (!toastDown) return false
+        val s = toast
+        if (s == null || s.phase == UndoToastPhase.HIDDEN) {     // timed out under the finger: the rest of the touch is dropped
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) toastDown = false
+            return true
+        }
+        when (action) {
+            MotionEvent.ACTION_MOVE -> {
+                if (toastDragged || abs(y - toastDownY) > slop) {
+                    toastDragged = true
+                    toast = onUndoToastDrag(s, y - toastLastY)
+                    invalidate()
+                }
+                toastLastY = y
+            }
+            MotionEvent.ACTION_UP -> {
+                toastDown = false
+                if (toastDragged) {
+                    if (s.dragOffsetPx >= dp(48)) dismissUndoToast(true)
+                    else {
+                        val (next, undo) = resolveUndoToastSwipeUp(s, dp(96), nowMs)
+                        toast = next; toastStepAt = nowMs
+                        if (undo) commitUndoToast()
+                    }
+                } else if (toastAction.contains(x, y)) {
+                    val next = triggerUndoToastTap(s, nowMs)
+                    toast = next
+                    if (next.phase == UndoToastPhase.REVERTING && s.phase != UndoToastPhase.REVERTING) commitUndoToast()
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                toastDown = false
+                if (s.phase == UndoToastPhase.DRAGGING) { toast = s.copy(phase = UndoToastPhase.VISIBLE, progress = 1f, focusReady = true); toastStepAt = nowMs }
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    /** Steps and draws the toast. Runs only while one is up; allocates nothing. */
+    private fun drawUndoToast(canvas: Canvas) {
+        val before = toast ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        val s = stepUndoToastAnim(before, now, (now - toastStepAt).coerceAtLeast(0L))
+        toastStepAt = now
+        if (s.phase == UndoToastPhase.HIDDEN || toastGeo == null) { toast = null; return }
+        toast = s
+        val still = reduceMotion
+        val alpha = when (s.phase) {
+            UndoToastPhase.ENTERING -> if (still) 1f else s.progress
+            UndoToastPhase.DISMISSING, UndoToastPhase.REVERTING -> if (still) 0f else 1f - s.progress
+            else -> 1f
+        }
+        val a255 = (alpha * 255).roundToInt().coerceIn(0, 255)
+        val rise = if (s.phase == UndoToastPhase.ENTERING && !still) (1f - s.progress) * dp(16) else 0f
+        val r = toastRect
+        canvas.save()
+        canvas.translate(0f, s.dragOffsetPx + rise)
+        // hard shadow, panel, black edge: the same build as the dock bar
+        fill.shader = null; fill.color = line; fill.alpha = a255
+        canvas.drawRect(r.left + 3 * px1, r.top + 3 * px1, r.right + 3 * px1, r.bottom + 3 * px1, fill)
+        fill.color = BoardTheme.undoToastFill; fill.alpha = a255; canvas.drawRect(r, fill)
+        stroke.color = line; stroke.alpha = a255; stroke.strokeWidth = 2 * px1
+        canvas.drawRect(r.left + px1, r.top + px1, r.right - px1, r.bottom - px1, stroke)
+        txt.color = BoardTheme.undoToastInk; txt.alpha = a255; txt.textSize = toastTextSize()
+        val base = r.centerY() - (txt.descent() + txt.ascent()) / 2f
+        txt.textAlign = Paint.Align.LEFT; canvas.drawText(toastText, r.left + dp(16), base, txt)
+        // the Undo key: a divider and the word, in the same ink
+        stroke.color = BoardTheme.undoToastInk; stroke.alpha = a255; stroke.strokeWidth = px1
+        canvas.drawLine(toastAction.left, r.top + dp(8), toastAction.left, r.bottom - dp(8), stroke)
+        txt.textAlign = Paint.Align.CENTER; canvas.drawText("Undo", toastAction.centerX(), base, txt)
+        canvas.restore()
+        fill.alpha = 255; stroke.alpha = 255; txt.alpha = 255
+        when (s.phase) {
+            UndoToastPhase.DRAGGING -> {}                                   // the finger drives the redraws
+            UndoToastPhase.VISIBLE ->
+                if (s.dragOffsetPx != 0f) postInvalidateOnAnimation()       // springing back
+                else postInvalidateDelayed((s.expiresAtMs - now).coerceAtLeast(0L))
+            else -> postInvalidateOnAnimation()
+        }
+    }
+
     // ---- an app picked up in the open folder window is carried over the home ----
     private var dragFolder: FolderItem? = null
 
@@ -225,7 +392,7 @@ class BoardLauncherView(context: Context) : View(context) {
         a11y.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
     private var lastA11yKey = ""
     private fun syncA11y() {
-        val key = "$page/${hits.size}"
+        val key = "$page/${hits.size}/$toastFocus"
         if (key != lastA11yKey) { lastA11yKey = key; a11y.invalidateRoot() }
     }
     private fun a11yApp(h: Hit): BoardApp? = h.app ?: (h.item as? AppItem)?.app
@@ -236,11 +403,23 @@ class BoardLauncherView(context: Context) : View(context) {
     }
     inner class BoardA11y : ExploreByTouchHelper(this) {
         override fun getVirtualViewAt(x: Float, y: Float): Int {
+            if (toastFocus && toastAction.contains(x, y)) return UNDO_NODE
             val i = hits.indexOfFirst { it.rect.contains(x, y) }
             return if (i >= 0) i else INVALID_ID
         }
-        override fun getVisibleVirtualViews(ids: MutableList<Int>) { for (i in hits.indices) ids.add(i) }
+        override fun getVisibleVirtualViews(ids: MutableList<Int>) {
+            for (i in hits.indices) ids.add(i)
+            if (toastFocus) ids.add(UNDO_NODE)     // after every tile, dock item and key: their ids and order stay
+        }
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
+            if (id == UNDO_NODE) {
+                node.contentDescription = "Undo"
+                node.className = "android.widget.Button"
+                node.isClickable = true; node.isFocusable = true
+                if (toastFocus) node.setBoundsInParent(toastBounds) else node.setBoundsInParent(Rect(0, 0, 1, 1))
+                node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+                return
+            }
             val h = hits.getOrNull(id)
             if (h == null) { node.contentDescription = " "; node.setBoundsInParent(Rect(0, 0, 1, 1)); return }
             node.contentDescription = a11yDesc(h)
@@ -251,6 +430,13 @@ class BoardLauncherView(context: Context) : View(context) {
             if (a11yApp(h) != null || h.item is FolderItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
         }
         override fun onPerformActionForVirtualView(id: Int, action: Int, args: Bundle?): Boolean {
+            if (id == UNDO_NODE) {
+                val s = toast
+                if (action != AccessibilityNodeInfoCompat.ACTION_CLICK || s == null || !toastFocus) return false
+                toast = triggerUndoToastTap(s, android.os.SystemClock.uptimeMillis())
+                commitUndoToast(); invalidate()
+                return true
+            }
             val h = hits.getOrNull(id) ?: return false
             val app = a11yApp(h)
             return when (action) {
@@ -267,6 +453,11 @@ class BoardLauncherView(context: Context) : View(context) {
                 else -> false
             }
         }
+    }
+
+    private companion object {
+        /** Screen-reader id of the Undo key on the toast: above every tile, dock and key id. */
+        const val UNDO_NODE = 1_000_000
     }
 
     private var leaves: List<List<BoardItem>> = emptyList()
@@ -311,6 +502,7 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (handleUndoToastTouch(e.actionMasked, e.x, e.y, android.os.SystemClock.uptimeMillis())) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; moved = false; pickedUp = false
@@ -454,6 +646,7 @@ class BoardLauncherView(context: Context) : View(context) {
         drawRail(canvas, a)
         drawBottomDock(canvas, a)
         drawDots(canvas, a)
+        if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
         if (animPrev >= 0) postInvalidateOnAnimation()
         syncA11y()

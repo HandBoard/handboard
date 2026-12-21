@@ -29,6 +29,9 @@ object BoardTheme {
     val railLo get() = t.railLo
     val railInk get() = t.railInk
 
+    val undoToastFill get() = t.undoToastFill
+    val undoToastInk get() = t.undoToastInk
+
     // wallpaper: three dither tones, dark(top) -> base(mid) -> light(bottom), each [r,g,b]
     val wallDark get() = if (night) t.wallNight[0] else t.wallDay[0]
     val wallBase get() = if (night) t.wallNight[1] else t.wallDay[1]
