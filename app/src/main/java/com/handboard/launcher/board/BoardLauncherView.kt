@@ -1,5 +1,6 @@
 package com.handboard.launcher.board
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -92,6 +93,15 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+
+    /** Expand the system notification shade (swipe-down gesture). Uses the hidden StatusBarManager. */
+    @SuppressLint("WrongConstant")
+    private fun expandNotifications() {
+        runCatching {
+            val sb = context.getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+        }
+    }
     private val railRect = RectF()
     private var dragFromDock = false
 
@@ -213,8 +223,11 @@ class BoardLauncherView(context: Context) : View(context) {
                             ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) }
                     } else drop(e.x, e.y)
                 } else if (moved) {
-                    val dx = e.x - downX
-                    if (abs(dx) > dp(60)) {
+                    val dx = e.x - downX; val dy = e.y - downY
+                    if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
+                        if (dy > 0) expandNotifications()          // swipe down -> notification shade
+                        else onAz()                                // swipe up -> app drawer
+                    } else if (abs(dx) > dp(60)) {
                         if (dx < 0 && page < screens - 1) startPage(page + 1, 1)
                         else if (dx > 0 && page > 0) startPage(page - 1, -1)
                         else if (dx > 0 && page == 0) onMarginReveal() // swipe right at first page -> widgets
