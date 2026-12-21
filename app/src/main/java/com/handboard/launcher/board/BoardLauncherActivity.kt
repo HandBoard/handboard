@@ -75,7 +75,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { _ -> BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate() }
+        settings.onApply = { key -> BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -162,6 +162,10 @@ class BoardLauncherActivity : Activity() {
         }
     }
 
+    private fun pkgTime(pkg: String, updated: Boolean): Long = runCatching {
+        val pi = packageManager.getPackageInfo(pkg, 0); if (updated) pi.lastUpdateTime else pi.firstInstallTime
+    }.getOrDefault(0L)
+
     private fun loadApps() {
         val pm = packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -176,11 +180,19 @@ class BoardLauncherActivity : Activity() {
             BoardApp(label, ai.packageName, icon) { opts ->
                 runCatching { startActivity(intent, opts?.toBundle()) }
             }
-        }.distinctBy { it.pkg }.sortedBy { it.label.lowercase() }
+        }.distinctBy { it.pkg }
+
+        // drawer sort order (Settings > App drawer > Sort apps by)
+        val sorted = when (prefs.getString("set:drSort", "A to Z")) {
+            "Z to A" -> list.sortedByDescending { it.label.lowercase() }
+            "Recently installed" -> list.sortedByDescending { pkgTime(it.pkg, false) }
+            "Recently updated" -> list.sortedByDescending { pkgTime(it.pkg, true) }
+            else -> list.sortedBy { it.label.lowercase() }
+        }
 
         val hidden = hiddenSet()
-        hiddenApps = list.filter { it.pkg in hidden }
-        allApps = list.filter { it.pkg !in hidden }
+        hiddenApps = sorted.filter { it.pkg in hidden }
+        allApps = sorted.filter { it.pkg !in hidden }
 
         // Dock pins resolved first — dock apps are NOT repeated in the home grid (Board model).
         val saved = prefs.getString("pins", "")!!.split(",").filter { it.isNotBlank() }
