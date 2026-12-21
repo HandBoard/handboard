@@ -83,6 +83,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var iconScale = 1f               // home icon size (0.5..1.5)
     private var labelScale = 1f               // home label size (Small/Medium/Large)
     private var dockScale = 1f                 // dock icon size (0.5..1.5)
+    private var dimAlpha = 0                   // black layer over the wallpaper (0 = none)
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -98,6 +99,7 @@ class BoardLauncherView(context: Context) : View(context) {
         iconScale = (p.getInt("set:homeIconSize", 100).coerceIn(50, 150)) / 100f
         labelScale = when (p.getString("set:homeLabelSize", "Medium")) { "Small" -> 0.85f; "Large" -> 1.2f; else -> 1f }
         dockScale = (p.getInt("set:dockIconSize", 100).coerceIn(50, 150)) / 100f
+        dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
@@ -313,6 +315,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (width == 0 || height == 0) return
         hits.clear()
         canvas.drawBitmap(BoardWallpaper.bitmap(width, height), 0f, 0f, wallPaint)
+        if (dimAlpha > 0) { fill.shader = null; fill.color = Color.argb(dimAlpha, 0, 0, 0); canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill) }
         val a = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
 
         val contentW = width - dp(a.left)
