@@ -188,7 +188,31 @@ class BoardLauncherActivity : Activity() {
         val pi = packageManager.getPackageInfo(pkg, 0); if (updated) pi.lastUpdateTime else pi.firstInstallTime
     }.getOrDefault(0L)
 
+    private fun syncPosture() {
+        val posture = BoardPostureState.postureFor(resources.configuration.smallestScreenWidthDp, false)
+        val saved = BoardPostureState.PostureType.values().associate { BoardPostureState.keyFor(it) to prefs.getString(BoardPostureState.keyFor(it), null) }
+        val last = BoardPostureState.parsePosture(prefs.getString(BoardPostureState.LAST_KEY, null))
+        val liveOrder = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
+        val liveFolders = parseFolders().associate { it.first to it.second }
+        val live = BoardPostureState.PostureLayout(liveOrder, liveFolders)
+        val edit = prefs.edit()
+        if (last == null) {
+            for ((key, text) in BoardPostureState.migrationWrites(saved, live)) edit.putString(key, text)
+            edit.putString(BoardPostureState.LAST_KEY, posture.name)
+        } else if (last != posture) {
+            val result = BoardPostureState.switchTo(saved, last, posture, live)
+            for ((key, text) in result.writes) edit.putString(key, text)
+            edit.putString("order", result.live.order.joinToString(","))
+            edit.putString("folders", result.live.folders.map { (name, pkgs) -> org.json.JSONObject().put("name", name).put("pkgs", org.json.JSONArray(pkgs)).toString() }.joinToString(","))
+            edit.putString(BoardPostureState.LAST_KEY, posture.name)
+            BoardFolders.clearTidyStack()
+            view.announceForAccessibility("Layout restored for " + BoardPostureState.label(posture))
+        }
+        edit.apply()
+    }
+
     private fun loadApps() {
+        syncPosture()
         val pm = packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val list = pm.queryIntentActivities(main, 0).mapNotNull { ri ->
