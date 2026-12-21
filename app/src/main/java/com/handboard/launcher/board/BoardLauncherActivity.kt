@@ -1,0 +1,379 @@
+package com.handboard.launcher.board
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Bundle
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlin.math.roundToInt
+
+/** The real Board home (registers as a HOME app). */
+class BoardLauncherActivity : Activity() {
+
+    private lateinit var view: BoardLauncherView
+    private lateinit var root: android.widget.FrameLayout
+    private lateinit var index: BoardIndex
+    private lateinit var menu: BoardMenu
+    private lateinit var folder: BoardFolder
+    private lateinit var settings: BoardSettings
+    private lateinit var margin: BoardMargin
+    private lateinit var prompt: BoardPrompt
+    private val prefs by lazy { getSharedPreferences("board", MODE_PRIVATE) }
+    private var allApps: List<BoardApp> = emptyList()
+    private var hiddenApps: List<BoardApp> = emptyList()
+
+    private val appWidgetManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
+    private val appWidgetHost by lazy { android.appwidget.AppWidgetHost(this, 0x4254) }
+    private var pendingWidgetId = -1
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        BoardThemes.load(prefs)
+        applyNight()
+        root = android.widget.FrameLayout(this)
+        view = BoardLauncherView(this)
+        root.addView(view)
+        index = BoardIndex(this, root)
+        menu = BoardMenu(this, root)
+        menu.onPin = { app -> pinApp(app) }
+        view.onPin = { app -> pinApp(app) }
+        view.onUnpin = { app -> unpinApp(app) }
+        prompt = BoardPrompt(this, root)
+        view.onAppLongPress = { app, x, y -> menu.show(app, x, y, shortcutsFor(app.pkg)) }
+        menu.onRename = { app -> prompt.show("Rename app", app.label) { n -> setCustomLabel(app.pkg, n); loadApps() } }
+        menu.onHide = { app -> setHidden(app.pkg, true); loadApps() }
+        folder = BoardFolder(this, root)
+        folder.onChanged = { saveFolders() }
+        folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> f.name = n.ifBlank { "Folder" }; saveFolders(); folder.show(f) } }
+        view.onOpenFolder = { f -> folder.show(f) }
+        view.onLayoutWillChange = { undoSnapshot = snapshotLayout() }
+        view.onLayoutChanged = { saveFolders(); showUndo() }
+
+        settings = BoardSettings(this, root)
+        settings.themes = BoardThemes.builtIn.map { it.id to it.name }
+        settings.getTheme = { BoardThemes.active.id }
+        settings.setTheme = { id -> BoardThemes.select(id, prefs); BoardWallpaper.invalidate(); recreate() }
+        settings.getNight = { prefs.getString("night", "system")!! }
+        settings.setNight = { v -> prefs.edit().putString("night", v).apply(); applyNight(); view.invalidate() }
+        settings.getLabels = { prefs.getBoolean("labels", true) }
+        settings.setLabels = { on -> prefs.edit().putBoolean("labels", on).apply(); view.showLabels = on; view.invalidate() }
+        settings.onResetHome = { resetHome() }
+        settings.onBadges = { runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        settings.getBadgesOn = { prefs.getBoolean("badges", true) }
+        settings.setBadgesOn = { on -> prefs.edit().putBoolean("badges", on).apply(); view.badgesEnabled = on; view.invalidate() }
+        settings.hiddenCount = { hiddenApps.size }
+        settings.onHiddenApps = { index.show(hiddenApps, "Hidden Apps") { app -> setHidden(app.pkg, false); loadApps() } }
+        BoardNotifications.onChange = { runOnUiThread { view.invalidate() } }
+
+        margin = BoardMargin(this, root, appWidgetManager, appWidgetHost)
+        margin.widgetIds = { prefs.getString("widgets", "")!!.split(",").mapNotNull { it.trim().toIntOrNull() } }
+        margin.onAddWidget = { addWidget() }
+        margin.onRemoveWidget = { id -> removeWidget(id) }
+        view.onMarginReveal = { margin.show() }
+        settings.onBackup = { backupLayout() }
+        settings.onRestore = { restoreLayout() }
+        settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
+        view.onEmptyLongPress = { settings.show() }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.navDp = (nav / resources.displayMetrics.density).roundToInt().coerceAtLeast(0)
+            view.invalidate()
+            insets
+        }
+        view.onAz = { index.show(allApps) }
+    }
+
+    override fun onResume() { super.onResume(); applyNight(); loadApps() }
+    override fun onStart() { super.onStart(); runCatching { appWidgetHost.startListening() } }
+    override fun onStop() { super.onStop(); runCatching { appWidgetHost.stopListening() } }
+
+    private fun addWidget() {
+        val id = appWidgetHost.allocateAppWidgetId()
+        pendingWidgetId = id
+        runCatching {
+            startActivityForResult(
+                Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_PICK)
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id), REQ_PICK
+            )
+        }.onFailure { appWidgetHost.deleteAppWidgetId(id) }
+    }
+
+    @Deprecated("startActivityForResult is fine for the widget flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val id = data?.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: pendingWidgetId
+        when (requestCode) {
+            REQ_PICK -> if (resultCode == RESULT_OK && id != -1) {
+                val info = appWidgetManager.getAppWidgetInfo(id)
+                if (info?.configure != null) runCatching {
+                    appWidgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
+                }.getOrElse { finishAddWidget(id) } else finishAddWidget(id)
+            } else if (id != -1) appWidgetHost.deleteAppWidgetId(id)
+            REQ_CONFIG -> if (resultCode == RESULT_OK && id != -1) finishAddWidget(id) else if (id != -1) appWidgetHost.deleteAppWidgetId(id)
+        }
+    }
+
+    private fun finishAddWidget(id: Int) {
+        val ids = prefs.getString("widgets", "")!!.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableList()
+        if (!ids.contains(id)) { ids.add(id); prefs.edit().putString("widgets", ids.joinToString(",")).apply() }
+        margin.refresh()
+    }
+
+    private fun removeWidget(id: Int) {
+        val ids = prefs.getString("widgets", "")!!.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableList()
+        ids.remove(id); prefs.edit().putString("widgets", ids.joinToString(",")).apply()
+        runCatching { appWidgetHost.deleteAppWidgetId(id) }
+        margin.refresh()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyNight(); view.invalidate()
+    }
+
+    /** Night mode: follow system by default, or honour the "night" pref (system/on/off). */
+    private fun applyNight() {
+        BoardTheme.night = when (prefs.getString("night", "system")) {
+            "on" -> true
+            "off" -> false
+            else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+
+    private fun loadApps() {
+        val pm = packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val list = pm.queryIntentActivities(main, 0).mapNotNull { ri ->
+            val ai = ri.activityInfo ?: return@mapNotNull null
+            if (ai.packageName == packageName) return@mapNotNull null
+            val cn = ComponentName(ai.packageName, ai.name)
+            val label = labelFor(ai.packageName, ri.loadLabel(pm)?.toString() ?: ai.packageName)
+            val icon = runCatching { ri.loadIcon(pm) }.getOrNull() ?: return@mapNotNull null
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            BoardApp(label, ai.packageName, icon) { opts ->
+                runCatching { startActivity(intent, opts?.toBundle()) }
+            }
+        }.distinctBy { it.pkg }.sortedBy { it.label.lowercase() }
+
+        val hidden = hiddenSet()
+        hiddenApps = list.filter { it.pkg in hidden }
+        allApps = list.filter { it.pkg !in hidden }
+
+        // Dock pins resolved first — dock apps are NOT repeated in the home grid (Board model).
+        val saved = prefs.getString("pins", "")!!.split(",").filter { it.isNotBlank() }
+        val pins = if (saved.isNotEmpty()) saved.mapNotNull { pkg -> allApps.firstOrNull { it.pkg == pkg } }.ifEmpty { pickPins(allApps) } else pickPins(allApps)
+        val pinnedPkgs = pins.map { it.pkg }.toSet()
+        view.pins = pins
+
+        // Build home items: standalone apps (not pinned, not in a folder) + folders.
+        val folders = parseFolders()
+        val inFolder = folders.flatMap { it.second }.toSet()
+        val items = ArrayList<BoardItem>()
+        allApps.filter { it.pkg !in inFolder && it.pkg !in pinnedPkgs }.forEach { items.add(AppItem(it)) }
+        for ((name, pkgs) in folders) {
+            val apps = pkgs.mapNotNull { p -> allApps.firstOrNull { it.pkg == p } }.toMutableList()
+            if (apps.isNotEmpty()) items.add(FolderItem(name, apps))
+        }
+        // Apply saved order (stable positions); new apps append at the end.
+        val order = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
+        val byToken = items.associateBy { tokenOf(it) }
+        val ordered = ArrayList<BoardItem>()
+        for (t in order) byToken[t]?.let { if (!ordered.contains(it)) ordered.add(it) }
+        items.forEach { if (!ordered.contains(it)) ordered.add(it) }
+        view.items = ordered
+        view.showLabels = prefs.getBoolean("labels", true)
+        view.badgesEnabled = prefs.getBoolean("badges", true)
+        view.invalidate()
+    }
+
+    private fun currentPins(): MutableList<String> {
+        val saved = prefs.getString("pins", "")!!.split(",").filter { it.isNotBlank() }.toMutableList()
+        return if (saved.isNotEmpty()) saved else pickPins(allApps).map { it.pkg }.toMutableList()
+    }
+    private fun pinApp(app: BoardApp) {
+        val set = currentPins()
+        if (!set.contains(app.pkg)) { set.add(app.pkg); prefs.edit().putString("pins", set.joinToString(",")).apply(); loadApps() }
+    }
+    private fun unpinApp(app: BoardApp) {
+        val set = currentPins()
+        if (set.remove(app.pkg)) { prefs.edit().putString("pins", set.joinToString(",")).apply(); loadApps() }
+    }
+
+    private fun parseFolders(): List<Pair<String, List<String>>> {
+        val raw = prefs.getString("folders", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val pkgs = o.getJSONArray("pkgs").let { p -> (0 until p.length()).map { p.getString(it) } }
+                o.getString("name") to pkgs
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** An app's own shortcuts (dynamic + manifest + pinned), available while Board is the default home. */
+    private fun shortcutsFor(pkg: String): List<Pair<String, () -> Unit>> {
+        val la = getSystemService(android.content.pm.LauncherApps::class.java) ?: return emptyList()
+        if (!la.hasShortcutHostPermission()) return emptyList()
+        return runCatching {
+            val q = android.content.pm.LauncherApps.ShortcutQuery()
+                .setPackage(pkg)
+                .setQueryFlags(
+                    android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                        android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+                )
+            la.getShortcuts(q, android.os.Process.myUserHandle()).orEmpty()
+                .filter { it.isEnabled }
+                .take(4)
+                .map { si ->
+                    (si.shortLabel ?: si.longLabel ?: "").toString() to {
+                        runCatching { la.startShortcut(si, null, null) }; Unit
+                    }
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    // ---- undo (handover commit/undo) ----
+    private var undoSnapshot: String? = null
+    private var snackView: android.view.View? = null
+    private val snackHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun snapshotLayout(): String = org.json.JSONObject()
+        .put("folders", prefs.getString("folders", ""))
+        .put("order", prefs.getString("order", ""))
+        .put("pins", prefs.getString("pins", "")).toString()
+
+    private fun showUndo() {
+        snackHandler.removeCallbacksAndMessages(null)
+        snackView?.let { root.removeView(it) }
+        val chic = runCatching { android.graphics.Typeface.createFromAsset(assets, BoardThemes.active.font) }.getOrNull()
+        val d = resources.displayMetrics.density; fun dpi(v: Int) = (v * d).toInt()
+        val pill = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dpi(16), dpi(10), dpi(10), dpi(10))
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.GradientDrawable().apply { setColor(android.graphics.Color.BLACK) },
+                android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dpi(2), android.graphics.Color.BLACK) }
+            )).apply { setLayerInset(0, dpi(3), dpi(3), 0, 0); setLayerInset(1, 0, 0, dpi(3), dpi(3)) }
+        }
+        pill.addView(android.widget.TextView(this).apply { text = "Layout changed"; typeface = chic; textSize = 13f; setTextColor(BoardTheme.ink) })
+        pill.addView(android.widget.TextView(this).apply {
+            text = "Undo"; typeface = chic; textSize = 13f; setTextColor(BoardTheme.rubric)
+            setPadding(dpi(16), dpi(4), dpi(8), dpi(4))
+            setOnClickListener {
+                undoSnapshot?.let { s ->
+                    runCatching {
+                        val o = org.json.JSONObject(s)
+                        prefs.edit().putString("folders", o.optString("folders")).putString("order", o.optString("order")).putString("pins", o.optString("pins")).apply()
+                        loadApps()
+                    }
+                }
+                snackHandler.removeCallbacksAndMessages(null); snackView?.let { root.removeView(it) }; snackView = null
+            }
+        })
+        val lp = android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL; lp.bottomMargin = dpi(40)
+        root.addView(pill, lp); snackView = pill
+        snackHandler.postDelayed({ snackView?.let { root.removeView(it) }; snackView = null }, 4000)
+    }
+
+    // ---- custom labels (rename) ----
+    private fun customLabels(): org.json.JSONObject = runCatching { org.json.JSONObject(prefs.getString("clabels", "") ?: "") }.getOrDefault(org.json.JSONObject())
+    private fun labelFor(pkg: String, def: String): String = customLabels().optString(pkg, "").ifBlank { def }
+    private fun setCustomLabel(pkg: String, label: String) {
+        val o = customLabels(); if (label.isBlank()) o.remove(pkg) else o.put(pkg, label)
+        prefs.edit().putString("clabels", o.toString()).apply()
+    }
+
+    // ---- hidden apps ----
+    private fun hiddenSet(): Set<String> = prefs.getString("hidden", "")!!.split(",").filter { it.isNotBlank() }.toSet()
+    private fun setHidden(pkg: String, hide: Boolean) {
+        val s = hiddenSet().toMutableSet(); if (hide) s.add(pkg) else s.remove(pkg)
+        prefs.edit().putString("hidden", s.joinToString(",")).apply()
+    }
+
+    private fun tokenOf(it: BoardItem) = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name }
+
+    private fun resetHome() {
+        prefs.edit().remove("folders").remove("order").apply()
+        loadApps()
+        android.widget.Toast.makeText(this, "Home layout reset", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun backupFile() = java.io.File(getExternalFilesDir(null), "board-backup.json")
+
+    private fun backupLayout() {
+        val o = org.json.JSONObject()
+        o.put("pins", prefs.getString("pins", ""))
+        o.put("folders", prefs.getString("folders", ""))
+        o.put("order", prefs.getString("order", ""))
+        o.put("night", prefs.getString("night", "system"))
+        o.put("labels", prefs.getBoolean("labels", true))
+        runCatching { backupFile().writeText(o.toString()) }
+            .onSuccess { android.widget.Toast.makeText(this, "Backed up to ${backupFile().name}", android.widget.Toast.LENGTH_LONG).show() }
+            .onFailure { android.widget.Toast.makeText(this, "Backup failed", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun restoreLayout() {
+        val f = backupFile()
+        if (!f.exists()) { android.widget.Toast.makeText(this, "No backup found", android.widget.Toast.LENGTH_SHORT).show(); return }
+        runCatching {
+            val o = org.json.JSONObject(f.readText())
+            prefs.edit()
+                .putString("pins", o.optString("pins"))
+                .putString("folders", o.optString("folders"))
+                .putString("order", o.optString("order"))
+                .putString("night", o.optString("night", "system"))
+                .putBoolean("labels", o.optBoolean("labels", true))
+                .apply()
+            applyNight(); loadApps(); view.invalidate()
+            android.widget.Toast.makeText(this, "Layout restored", android.widget.Toast.LENGTH_SHORT).show()
+        }.onFailure { android.widget.Toast.makeText(this, "Restore failed", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun saveFolders() {
+        val arr = org.json.JSONArray()
+        view.items.filterIsInstance<FolderItem>().forEach { f ->
+            arr.put(org.json.JSONObject().put("name", f.name).put("pkgs", org.json.JSONArray(f.apps.map { it.pkg })))
+        }
+        prefs.edit()
+            .putString("folders", arr.toString())
+            .putString("order", view.items.joinToString(",") { tokenOf(it) })
+            .apply()
+    }
+
+    /** Dock pins: prefer common roles, otherwise the first few apps. */
+    private fun pickPins(all: List<BoardApp>): List<BoardApp> {
+        val wants = listOf("phone", "dialer", "message", "chat", "chrome", "browser", "camera", "mail", "gmail")
+        val chosen = LinkedHashMap<String, BoardApp>()
+        for (w in wants) {
+            val m = all.firstOrNull { it.label.lowercase().contains(w) || it.pkg.lowercase().contains(w) }
+            if (m != null && !chosen.containsKey(m.pkg)) chosen[m.pkg] = m
+            if (chosen.size >= 4) break
+        }
+        if (chosen.size < 4) for (a in all) { if (!chosen.containsKey(a.pkg)) chosen[a.pkg] = a; if (chosen.size >= 4) break }
+        return chosen.values.toList()
+    }
+
+    @Deprecated("home stays put")
+    override fun onBackPressed() {
+        when {
+            menu.isOpen -> menu.hide()
+            settings.isOpen -> settings.hide()
+            folder.isOpen -> folder.hide()
+            margin.isOpen -> margin.hide()
+            index.isOpen -> index.hide()
+            else -> { /* home: ignore back */ }
+        }
+    }
+
+    companion object { private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102 }
+}

@@ -1,0 +1,400 @@
+package com.handboard.launcher.board
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/** An installed app placed on the home. launch() takes optional scale-up options from the tile bounds. */
+data class BoardApp(val label: String, val pkg: String, val icon: Drawable, val launch: (android.app.ActivityOptions?) -> Unit)
+
+/** A home item: a single app or a folder of apps. */
+sealed class BoardItem { abstract val label: String }
+class AppItem(val app: BoardApp) : BoardItem() { override val label get() = app.label }
+class FolderItem(var name: String, val apps: MutableList<BoardApp>) : BoardItem() { override val label get() = name }
+
+/**
+ * The real Board home: dithered wallpaper, paged 4x5 leaves of app/folder tiles, the cream rail dock +
+ * A-Z, tap-to-launch, press-invert, spring paging, and drag (hold 420ms) to make folders / reorder.
+ */
+class BoardLauncherView(context: Context) : View(context) {
+
+    private val density = resources.displayMetrics.density
+    private fun dp(v: Number) = v.toFloat() * density
+    private val px1 = 1f
+    private val slop = dp(12)
+    var navDp: Int = 32
+
+    private val paper get() = BoardTheme.paper
+    private val case get() = BoardTheme.case
+    private val hiTok get() = BoardTheme.hi
+    private val loTok get() = BoardTheme.lo
+    private val ink get() = BoardTheme.ink
+    private val halo get() = BoardTheme.halo
+    private val line = BoardTheme.line
+
+    private val chicago = runCatching { Typeface.createFromAsset(context.assets, BoardThemes.active.font) }.getOrDefault(Typeface.MONOSPACE)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chicago }
+    private val wallPaint = Paint().apply { isFilterBitmap = false }
+
+    var items: List<BoardItem> = emptyList()
+        set(v) { field = v; leaves = v.chunked(20); if (page >= screens) page = 0; invalidate() }
+    var pins: List<BoardApp> = emptyList()
+    var onAz: () -> Unit = {}
+    var onAppLongPress: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
+    var onOpenFolder: (FolderItem) -> Unit = {}
+    var onLayoutChanged: () -> Unit = {}
+    var onLayoutWillChange: () -> Unit = {}
+    var onPin: (BoardApp) -> Unit = {}
+    var onUnpin: (BoardApp) -> Unit = {}
+    var onEmptyLongPress: () -> Unit = {}
+    var onMarginReveal: () -> Unit = {}
+    var showLabels = true
+    var badgesEnabled = true
+    private val railRect = RectF()
+    private var dragFromDock = false
+
+    private var leaves: List<List<BoardItem>> = emptyList()
+    private var page = 0
+    private val screens get() = maxOf(1, (leaves.size + 1) / 2)
+
+    private data class Hit(val rect: RectF, val item: BoardItem?, val app: BoardApp?, val action: () -> Unit)
+    private val hits = ArrayList<Hit>()
+    private var pressed: RectF? = null
+
+    // page-turn spring
+    private var animPrev = -1; private var animDir = 0; private var animStart = 0L
+    private fun spring(t: Double, k: Double, z: Double): Double {
+        val w = Math.sqrt(k)
+        return if (z >= 1) (1 + w * t) * Math.exp(-w * t)
+        else { val wd = w * Math.sqrt(1 - z * z); Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t)) }
+    }
+
+    // ---- touch / drag state ----
+    private var downX = 0f; private var downY = 0f
+    private var downHit: Hit? = null
+    private var moved = false
+    private var pickedUp = false
+    private var dragItem: BoardItem? = null
+    private var dragApp: BoardApp? = null
+    private var dragX = 0f; private var dragY = 0f
+    private var dropTarget: RectF? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val pickup = Runnable {
+        val h = downHit
+        if (moved) return@Runnable
+        if (h != null && (h.item != null || h.app != null)) {
+            pickedUp = true; dragItem = h.item; dragApp = h.app
+            dragFromDock = (h.item == null && h.app != null) // picked up from the rail/dock
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            pressed = null; invalidate()
+        } else if (h == null) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onEmptyLongPress()
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y; moved = false; pickedUp = false
+                downHit = hits.firstOrNull { it.rect.contains(e.x, e.y) }
+                pressed = downHit?.takeIf { it.app != null || it.item != null }?.rect
+                if (pressed != null) invalidate()
+                handler.postDelayed(pickup, 420)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pickedUp) {
+                    dragX = e.x; dragY = e.y
+                    dropTarget = hits.firstOrNull { it.item != null && it.item !== dragItem && it.rect.contains(e.x, e.y) }?.rect
+                    invalidate()
+                } else if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
+                    moved = true; handler.removeCallbacks(pickup); pressed = null; invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(pickup)
+                if (pickedUp) {
+                    if (hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) < slop) {
+                        // held in place -> context menu (apps) or open (folder)
+                        dragApp?.let { onAppLongPress(it, e.x, e.y) }
+                            ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) }
+                    } else drop(e.x, e.y)
+                } else if (moved) {
+                    val dx = e.x - downX
+                    if (abs(dx) > dp(60)) {
+                        if (dx < 0 && page < screens - 1) startPage(page + 1, 1)
+                        else if (dx > 0 && page > 0) startPage(page - 1, -1)
+                        else if (dx > 0 && page == 0) onMarginReveal() // swipe right at first page -> widgets
+                    }
+                } else {
+                    val h = hits.firstOrNull { it.rect.contains(e.x, e.y) }
+                    val app = h?.app; val item = h?.item
+                    if (app != null) {
+                        val r = h.rect
+                        app.launch(android.app.ActivityOptions.makeScaleUpAnimation(this, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()))
+                    } else if (item is FolderItem) onOpenFolder(item)
+                    else h?.action?.invoke()
+                }
+                pickedUp = false; dragItem = null; dragApp = null; dropTarget = null; pressed = null; moved = false; dragFromDock = false
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(pickup); pickedUp = false; dragItem = null; pressed = null; invalidate() }
+        }
+        return true
+    }
+
+    private fun drop(x: Float, y: Float) {
+        val app = dragApp
+        // dock (rail) interactions, like macOS: drag in to pin, drag out to unpin
+        if (dragFromDock) {
+            if (app != null && !railRect.contains(x, y)) onUnpin(app)
+            return
+        }
+        if (app != null && railRect.contains(x, y)) { onPin(app); return } // home app -> dock (stays on home)
+
+        val dragged = dragItem ?: return
+        onLayoutWillChange()
+        val target = hits.firstOrNull { it.item != null && it.item !== dragged && it.rect.contains(x, y) }?.item
+        val list = items.toMutableList()
+        list.remove(dragged)
+        when {
+            target is AppItem && dragged is AppItem -> {
+                val folder = FolderItem("Folder", mutableListOf(target.app, dragged.app))
+                list[list.indexOf(target)] = folder
+            }
+            target is FolderItem && dragged is AppItem && target.apps.size < 12 -> {
+                target.apps.add(dragged.app)
+            }
+            else -> {
+                // reorder: insert near the target, else append on this page
+                val idx = if (target != null) list.indexOf(target) else minOf(list.size, (page * 2 + 2) * 20)
+                list.add(idx.coerceIn(0, list.size), dragged)
+            }
+        }
+        items = list
+        onLayoutChanged()
+    }
+
+    private fun startPage(to: Int, dir: Int) { animPrev = page; animDir = dir; page = to; animStart = System.nanoTime(); postInvalidateOnAnimation() }
+
+    // tick the live Clock face once a second while one is on screen
+    private val tick = object : Runnable {
+        override fun run() { if (clockOnScreen()) invalidate(); postDelayed(this, 1000) }
+    }
+    private fun clockOnScreen(): Boolean {
+        val onPage = (page * 2 until page * 2 + 2).any { li ->
+            li < leaves.size && leaves[li].any { it is AppItem && BoardArt.isLive(BoardArt.knownGlyph(it.app.label) ?: "") }
+        }
+        return onPage || pins.any { BoardArt.isLive(BoardArt.knownGlyph(it.label) ?: "") }
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); postDelayed(tick, 1000) }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width == 0 || height == 0) return
+        hits.clear()
+        canvas.drawBitmap(BoardWallpaper.bitmap(width, height), 0f, 0f, wallPaint)
+        val a = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
+
+        val contentW = width - dp(a.left)
+        var animating = false
+        if (animPrev >= 0) {
+            val t = (System.nanoTime() - animStart) / 1e9
+            val s = spring(t, 240.0, 1.0)
+            if (abs(s) < 0.001 || t > 1.2) animPrev = -1 else {
+                animating = true
+                val off = (animDir * contentW * s).toFloat()
+                drawScreen(canvas, a, page, off, false)
+                drawScreen(canvas, a, animPrev, off - animDir * contentW, false)
+            }
+        }
+        if (!animating) drawScreen(canvas, a, page, 0f, true)
+
+        drawRail(canvas, a)
+        drawDots(canvas, a)
+        if (pickedUp) drawDragging(canvas, a)
+        if (animPrev >= 0) postInvalidateOnAnimation()
+    }
+
+    private fun drawScreen(canvas: Canvas, a: BoardEngine.Layout, screen: Int, dx: Float, record: Boolean) {
+        a.leafXs.forEachIndexed { slot, leafX ->
+            val li = screen * 2 + slot
+            if (li < leaves.size) drawLeaf(canvas, a, leafX, leaves[li], dx, record)
+        }
+    }
+
+    private fun drawLeaf(canvas: Canvas, a: BoardEngine.Layout, leafX: Double, page: List<BoardItem>, dx: Float, record: Boolean) {
+        val pitchX = a.pitchX.toDouble(); val pitch = a.pitch.toDouble()
+        page.forEachIndexed { i, item ->
+            if (item === dragItem && pickedUp) return@forEachIndexed
+            val col = i % 4; val row = i / 4
+            val x = dp(leafX + a.m + col * pitchX) + dx; val y = dp(a.top + row * pitch)
+            val tw = dp(a.t); val th = dp(a.th)
+            drawItemTile(canvas, item, x, y, tw, th)
+            val rect = RectF(x, y, x + tw, y + th + dp(28))
+            if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, x, y, tw, th)
+            if (dropTarget != null && abs(dropTarget!!.left - rect.left) < 1f && abs(dropTarget!!.top - rect.top) < 1f) {
+                stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw + dp(2), y + th + dp(2), stroke)
+            }
+            if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw / 2f, y + th + dp(7), dp(a.pitchX - 6))
+            if (hasBadge(item)) drawBadge(canvas, x + tw, y)
+            if (record) hits.add(Hit(rect, item, (item as? AppItem)?.app, {}))
+        }
+    }
+
+    private fun drawItemTile(canvas: Canvas, item: BoardItem, x: Float, y: Float, w: Float, h: Float) {
+        when (item) {
+            is AppItem -> tileFor(canvas, item.app, x, y, w, h)
+            is FolderItem -> drawFolderTile(canvas, item, x, y, w, h)
+        }
+    }
+
+    private fun drawFolderTile(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) {
+        // cream field + black edge + 1px bevel (highlight top-left, shade bottom-right) + 2x2 mini previews
+        fill.shader = null; fill.color = case; canvas.drawRect(x + px1, y + px1, x + w - px1, y + h - px1, fill)
+        fill.color = hiTok; canvas.drawRect(x + px1, y + px1, x + w - px1, y + 2 * px1, fill); canvas.drawRect(x + px1, y + px1, x + 2 * px1, y + h - px1, fill)
+        fill.color = loTok; canvas.drawRect(x + px1, y + h - 2 * px1, x + w - px1, y + h - px1, fill); canvas.drawRect(x + w - 2 * px1, y + px1, x + w - px1, y + h - px1, fill)
+        stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(x + px1 / 2, y + px1 / 2, x + w - px1 / 2, y + h - px1 / 2, stroke)
+        // recessed preview well (1px dark groove), centered
+        val wellPad = w * 0.15f
+        val wellX = x + wellPad; val wellY = y + wellPad; val wellW = w - 2 * wellPad; val wellH = h - 2 * wellPad
+        stroke.color = loTok; stroke.strokeWidth = px1; canvas.drawRect(wellX, wellY, wellX + wellW, wellY + wellH, stroke)
+        // up to 4 mini app tiles, rows centered within the well
+        val apps = folder.apps.take(4); val n = apps.size
+        if (n == 0) return
+        val gap = wellW * 0.08f
+        val mw = (wellW - gap) / 2f
+        val usedRows = (n + 1) / 2
+        val startY = wellY + (wellH - (usedRows * mw + (usedRows - 1) * gap)) / 2
+        apps.forEachIndexed { i, app ->
+            val r = i / 2; val c = i % 2
+            val rowCount = if (r == usedRows - 1) n - r * 2 else 2
+            val startX = wellX + (wellW - (rowCount * mw + (rowCount - 1) * gap)) / 2
+            BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, startX + c * (mw + gap), startY + r * (mw + gap), mw, mw)
+        }
+    }
+
+    private fun tileFor(canvas: Canvas, app: BoardApp, x: Float, y: Float, w: Float, h: Float) {
+        BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, x, y, w, h)
+    }
+
+    private fun hasBadge(item: BoardItem): Boolean = badgesEnabled && when (item) {
+        is AppItem -> BoardNotifications.has(item.app.pkg)
+        is FolderItem -> item.apps.any { BoardNotifications.has(it.pkg) }
+    }
+
+    /** Red square notification dot (no count), 2px black edge + inner highlight, top-right overhang. */
+    private fun drawBadge(canvas: Canvas, tileRight: Float, tileTop: Float, size: Float = dp(14)) {
+        val left = tileRight - size + dp(8); val top = tileTop - dp(8)
+        fill.shader = null; fill.color = BoardTheme.rubric; canvas.drawRect(left, top, left + size, top + size, fill)
+        fill.color = Color.parseColor("#FF7A6E")
+        canvas.drawRect(left + 2 * px1, top + 2 * px1, left + size - 2 * px1, top + 3 * px1, fill)
+        canvas.drawRect(left + 2 * px1, top + 2 * px1, left + 3 * px1, top + size - 2 * px1, fill)
+        stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(left + px1, top + px1, left + size - px1, top + size - px1, stroke)
+    }
+
+    private fun drawDragging(canvas: Canvas, a: BoardEngine.Layout) {
+        val tw = dp(a.t); val th = dp(a.th)
+        val x = dragX - tw / 2; val y = dragY - th / 2
+        val item = dragItem
+        if (item != null) drawItemTile(canvas, item, x, y, tw * 1.1f, th * 1.1f)
+        else dragApp?.let { tileFor(canvas, it, x, y, tw * 1.1f, th * 1.1f) }
+    }
+
+    private fun drawRail(canvas: Canvas, a: BoardEngine.Layout) {
+        if (a.shelf != "rail") return
+        val show = pins // keep ALL pinned items
+        val n = show.size
+        val topPad = 12; val sepBlock = 37; val azGap = 12
+        var gap = 12
+        val maxLen = a.H - BoardEngine.STATUS - a.underRail - 8
+        // size icons so all pins + the A-Z key fit the rail height
+        var size = 64
+        if (n > 0) {
+            size = ((maxLen - (n - 1) * gap - (topPad + sepBlock + azGap)) / (n + 1)).coerceIn(30, 64)
+            if (size <= 34) gap = 8
+        }
+        val tileH = size; val tileW = (size * 60f / 64f)
+        var len = topPad
+        val offs = ArrayList<Int>()
+        show.forEachIndexed { i, _ -> offs.add(len); len += size + if (i < n - 1) gap else 0 }
+        val sep = len + 12; len += sepBlock
+        val az = len; len += size + azGap
+        val x = 12
+        val y = (BoardEngine.STATUS + a.H - a.underRail - len) / 2
+        val px = dp(x); val py = dp(y); val pw = dp(88); val ph = dp(len)
+        railRect.set(px, py, px + pw, py + ph)
+        fill.shader = null; fill.color = line; canvas.drawRect(px + 3 * px1, py + 3 * px1, px + pw + 3 * px1, py + ph + 3 * px1, fill)
+        fill.color = BoardTheme.railFill; canvas.drawRect(px, py, px + pw, py + ph, fill)
+        fill.color = BoardTheme.railHi; canvas.drawRect(px + px1, py + px1, px + pw - px1, py + 2 * px1, fill); canvas.drawRect(px + px1, py + px1, px + 2 * px1, py + ph - px1, fill)
+        fill.color = BoardTheme.railLo; canvas.drawRect(px + px1, py + ph - 2 * px1, px + pw - px1, py + ph - px1, fill); canvas.drawRect(px + pw - 2 * px1, py + px1, px + pw - px1, py + ph - px1, fill)
+        stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(px + px1 / 2, py + px1 / 2, px + pw - px1 / 2, py + ph - px1 / 2, stroke)
+        val tileX = x + (88 - tileW) / 2f
+        show.forEachIndexed { i, app ->
+            val tx = dp(tileX); val ty = dp(y + offs[i])
+            tileFor(canvas, app, tx, ty, dp(tileW), dp(tileH))
+            if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), ty, dp(12))
+            hits.add(Hit(RectF(tx, ty, tx + dp(tileW), ty + dp(tileH)), null, app, {}))
+        }
+        stroke.color = BoardTheme.railLo; stroke.strokeWidth = px1; stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(2 * px1, 2 * px1), 0f)
+        canvas.drawLine(dp(x + 24), dp(y + sep), dp(x + 24) + dp(40), dp(y + sep), stroke); stroke.pathEffect = null
+        val ax = dp(tileX); val ay = dp(y + az); val aw = dp(tileW); val ah = dp(tileH)
+        fill.color = BoardTheme.railFill; canvas.drawRect(ax, ay, ax + aw, ay + ah, fill)
+        stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(ax, ay, ax + aw, ay + ah, stroke)
+        txt.color = BoardTheme.railInk; txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(size * 0.34f); canvas.drawText("A–Z", ax + aw / 2, ay + ah / 2 + dp(size * 0.13f), txt)
+        hits.add(Hit(RectF(ax, ay, ax + aw, ay + ah), null, null, onAz))
+    }
+
+    private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
+        txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12)
+        wrapLabel(name, maxW).forEachIndexed { i, ln ->
+            val baseline = top + dp(11) + i * dp(13)
+            txt.color = halo
+            for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
+            txt.color = ink; canvas.drawText(ln, cx, baseline, txt)
+        }
+    }
+
+    private fun wrapLabel(name: String, maxW: Float): List<String> {
+        if (txt.measureText(name) <= maxW) return listOf(name)
+        val words = name.split(" ")
+        if (words.size >= 2) {
+            var i = 1
+            while (i < words.size && txt.measureText(words.subList(0, i + 1).joinToString(" ")) <= maxW) i++
+            return listOf(ellipsize(words.subList(0, i).joinToString(" "), maxW), ellipsize(words.subList(i, words.size).joinToString(" "), maxW))
+        }
+        return listOf(ellipsize(name, maxW))
+    }
+
+    private fun ellipsize(s: String, maxW: Float): String {
+        if (txt.measureText(s) <= maxW) return s
+        var t = s; while (t.isNotEmpty() && txt.measureText("$t…") > maxW) t = t.dropLast(1); return "$t…"
+    }
+
+    private fun invertTile(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val p = Paint(); p.blendMode = android.graphics.BlendMode.DIFFERENCE; p.color = Color.WHITE; canvas.drawRect(x, y, x + w, y + h, p)
+        } else { fill.shader = null; fill.color = Color.argb(70, 0, 0, 0); canvas.drawRect(x, y, x + w, y + h, fill) }
+    }
+
+    private fun drawDots(canvas: Canvas, a: BoardEngine.Layout) {
+        if (screens <= 1) return
+        val n = screens; val r = dp(3); val g = dp(10)
+        val cx0 = a.left + (width - dp(a.left)) / 2 - n * g / 2
+        val y = height - dp(a.underRail) - dp(10)
+        for (i in 0 until n) { fill.shader = null; fill.color = if (i == page) Color.WHITE else Color.argb(90, 255, 255, 255); canvas.drawCircle(cx0 + i * g + g / 2, y, r, fill) }
+    }
+}

@@ -1,0 +1,31 @@
+# HandBoard
+
+A themeable Android launcher for tablets, phones and foldables with a crisp retro-bitmap aesthetic.
+Pixel-perfect per device size via its own layout engine, with a bitmap icon renderer, folders, an
+app index, widgets, night mode, notification badges and a growing theme system.
+
+The default "Classic" look is the first of many **themes** — the theme engine lets you build your own
+themes, use fonts from Google Fonts, and apply icon packs.
+
+## Modules / key files
+`app/src/main/java/com/handboard/launcher/board/`
+- `BoardEngine.kt` — layout engine (passes all layout vectors + a 446,988-combination overflow sweep)
+- `BoardArt.kt` / `BoardArtData.kt` — bitmap tile renderer + open (MIT) glyph set
+- `BoardThemes.kt` / `BoardTheme.kt` — the theme engine + active tokens
+- `BoardWallpaper.kt` — dithered gradient wallpaper
+- `BoardLauncherActivity.kt` / `BoardLauncherView.kt` — the home (registered HOME app)
+- `BoardIndex.kt` (all-apps), `BoardFolder.kt`, `BoardMenu.kt`, `BoardSettings.kt`, `BoardMargin.kt` (widgets),
+  `BoardNotifications.kt`, `BoardPrompt.kt`
+
+See `BACKLOG.md` for the roadmap and `LICENSES.md` for third-party attributions.
+
+## Build
+```
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=~/Library/Android/sdk
+./gradlew assembleDebug        # or: scripts/build.sh (versioned APK in dist/)
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell cmd package set-home-activity com.handboard.launcher/com.handboard.launcher.board.BoardLauncherActivity
+```
+
+## Releases
+Each tagged release attaches the APK. APKs are not committed to git.
