@@ -84,6 +84,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var labelScale = 1f               // home label size (Small/Medium/Large)
     private var dockScale = 1f                 // dock icon size (0.5..1.5)
     private var dimAlpha = 0                   // black layer over the wallpaper (0 = none)
+    private var dockBgOn = true                // Show dock background (Settings, Dock)
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -100,6 +101,7 @@ class BoardLauncherView(context: Context) : View(context) {
         labelScale = when (p.getString("set:homeLabelSize", "Medium")) { "Small" -> 0.85f; "Large" -> 1.2f; else -> 1f }
         dockScale = (p.getInt("set:dockIconSize", 100).coerceIn(50, 150)) / 100f
         dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
+        dockBgOn = p.getBoolean("set:dockBgOn", true)
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
@@ -453,11 +455,13 @@ class BoardLauncherView(context: Context) : View(context) {
         val y = (BoardEngine.STATUS + a.H - a.underRail - len) / 2
         val px = dp(x); val py = dp(y); val pw = dp(88); val ph = dp(len)
         railRect.set(px, py, px + pw, py + ph)
-        fill.shader = null; fill.color = line; canvas.drawRect(px + 3 * px1, py + 3 * px1, px + pw + 3 * px1, py + ph + 3 * px1, fill)
-        fill.color = BoardTheme.railFill; canvas.drawRect(px, py, px + pw, py + ph, fill)
-        fill.color = BoardTheme.railHi; canvas.drawRect(px + px1, py + px1, px + pw - px1, py + 2 * px1, fill); canvas.drawRect(px + px1, py + px1, px + 2 * px1, py + ph - px1, fill)
-        fill.color = BoardTheme.railLo; canvas.drawRect(px + px1, py + ph - 2 * px1, px + pw - px1, py + ph - px1, fill); canvas.drawRect(px + pw - 2 * px1, py + px1, px + pw - px1, py + ph - px1, fill)
-        stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(px + px1 / 2, py + px1 / 2, px + pw - px1 / 2, py + ph - px1 / 2, stroke)
+        if (BoardDockLook.barVisible(dockBgOn, pickedUp)) {
+            fill.shader = null; fill.color = line; canvas.drawRect(px + 3 * px1, py + 3 * px1, px + pw + 3 * px1, py + ph + 3 * px1, fill)
+            fill.color = BoardTheme.railFill; canvas.drawRect(px, py, px + pw, py + ph, fill)
+            fill.color = BoardTheme.railHi; canvas.drawRect(px + px1, py + px1, px + pw - px1, py + 2 * px1, fill); canvas.drawRect(px + px1, py + px1, px + 2 * px1, py + ph - px1, fill)
+            fill.color = BoardTheme.railLo; canvas.drawRect(px + px1, py + ph - 2 * px1, px + pw - px1, py + ph - px1, fill); canvas.drawRect(px + pw - 2 * px1, py + px1, px + pw - px1, py + ph - px1, fill)
+            stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(px + px1 / 2, py + px1 / 2, px + pw - px1 / 2, py + ph - px1 / 2, stroke)
+        }
         val tileX = x + (88 - tileW) / 2f
         show.forEachIndexed { i, app ->
             val tx = dp(tileX); val ty = dp(y + offs[i])
@@ -495,11 +499,13 @@ class BoardLauncherView(context: Context) : View(context) {
         val innerX = barX + 12f; val ty = barY + (barH - tileH) / 2f
         // bar: hard shadow + cream fill + bevel + black edge (mirrors the rail)
         val bx = dp(barX); val by = dp(barY); val bw = dp(barW); val bh = dp(barH)
-        fill.shader = null; fill.color = line; canvas.drawRect(bx + 3 * px1, by + 3 * px1, bx + bw + 3 * px1, by + bh + 3 * px1, fill)
-        fill.color = BoardTheme.railFill; canvas.drawRect(bx, by, bx + bw, by + bh, fill)
-        fill.color = BoardTheme.railHi; canvas.drawRect(bx + px1, by + px1, bx + bw - px1, by + 2 * px1, fill); canvas.drawRect(bx + px1, by + px1, bx + 2 * px1, by + bh - px1, fill)
-        fill.color = BoardTheme.railLo; canvas.drawRect(bx + px1, by + bh - 2 * px1, bx + bw - px1, by + bh - px1, fill); canvas.drawRect(bx + bw - 2 * px1, by + px1, bx + bw - px1, by + bh - px1, fill)
-        stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(bx + px1 / 2, by + px1 / 2, bx + bw - px1 / 2, by + bh - px1 / 2, stroke)
+        if (BoardDockLook.barVisible(dockBgOn, pickedUp)) {
+            fill.shader = null; fill.color = line; canvas.drawRect(bx + 3 * px1, by + 3 * px1, bx + bw + 3 * px1, by + bh + 3 * px1, fill)
+            fill.color = BoardTheme.railFill; canvas.drawRect(bx, by, bx + bw, by + bh, fill)
+            fill.color = BoardTheme.railHi; canvas.drawRect(bx + px1, by + px1, bx + bw - px1, by + 2 * px1, fill); canvas.drawRect(bx + px1, by + px1, bx + 2 * px1, by + bh - px1, fill)
+            fill.color = BoardTheme.railLo; canvas.drawRect(bx + px1, by + bh - 2 * px1, bx + bw - px1, by + bh - px1, fill); canvas.drawRect(bx + bw - 2 * px1, by + px1, bx + bw - px1, by + bh - px1, fill)
+            stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(bx + px1 / 2, by + px1 / 2, bx + bw - px1 / 2, by + bh - px1 / 2, stroke)
+        }
         show.forEachIndexed { i, app ->
             val tx = dp(innerX + xs[i]); val tyy = dp(ty)
             tileFor(canvas, app, tx, tyy, dp(tileW), dp(tileH))
