@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.25.0 — Lock desktop setting stops drags from moving your tiles** (lock desktop setting stops drags from moving your tiles).
 - **v0.24.0 — Fast repeated tidy with step-by-step undo** (fast repeated tidy with step-by-step undo).
 - **v0.23.0 — Folder auto-tidy shows itself and can be undone** (folder auto-tidy shows itself and can be undone).
 - **v0.22.0 — Show dock background setting hides and shows the dock bar** (the Show dock background switch in Settings now works: off, the bar behind the dock icons is gone on the bottom dock and on the side rail, and it comes back while you drag a tile so you can see where to drop it. On by default, so an untouched install looks as before).
