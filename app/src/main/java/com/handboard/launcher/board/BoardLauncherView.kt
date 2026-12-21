@@ -241,7 +241,8 @@ class BoardLauncherView(context: Context) : View(context) {
                     val app = h?.app; val item = h?.item
                     if (app != null) {
                         val r = h.rect
-                        app.launch(android.app.ActivityOptions.makeScaleUpAnimation(this, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()))
+                        val opts = if (reduceMotion) null else android.app.ActivityOptions.makeScaleUpAnimation(this, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt())
+                        app.launch(opts)
                     } else if (item is FolderItem) onOpenFolder(item)
                     else h?.action?.invoke()
                 }
@@ -285,7 +286,11 @@ class BoardLauncherView(context: Context) : View(context) {
         onLayoutChanged()
     }
 
-    private fun startPage(to: Int, dir: Int) { animPrev = page; animDir = dir; page = to; animStart = System.nanoTime(); postInvalidateOnAnimation() }
+    private fun startPage(to: Int, dir: Int) {
+        page = to
+        if (reduceMotion) { animPrev = -1; invalidate(); return }  // snap instantly under Reduce motion
+        animPrev = page - dir; animDir = dir; animStart = System.nanoTime(); postInvalidateOnAnimation()
+    }
 
     // tick the live Clock face once a second while one is on screen
     private val tick = object : Runnable {
