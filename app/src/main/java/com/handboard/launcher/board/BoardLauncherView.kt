@@ -63,6 +63,8 @@ class BoardLauncherView(context: Context) : View(context) {
     var onOpenFolder: (FolderItem) -> Unit = {}
     var onLayoutChanged: () -> Unit = {}
     var onLayoutWillChange: () -> Unit = {}
+    /** An app was dropped on this app. Returns the folder to add it to, or null to make a new folder. */
+    var onDropOnApp: (BoardApp) -> FolderItem? = { null }
     var onPin: (BoardApp) -> Unit = {}
     var onUnpin: (BoardApp) -> Unit = {}
     var onEmptyLongPress: () -> Unit = {}
@@ -84,6 +86,9 @@ class BoardLauncherView(context: Context) : View(context) {
     private var labelScale = 1f               // home label size (Small/Medium/Large)
     private var dockScale = 1f                 // dock icon size (0.5..1.5)
     private var dimAlpha = 0                   // black layer over the wallpaper (0 = none)
+    private var tidyItem: BoardItem? = null    // tile that is settling after a tidy or an undo
+    private var tidyCollapse = true
+    private var tidyStart = 0L
     private var dockBgOn = true                // Show dock background (Settings, Dock)
 
     fun applyPrefs() {
@@ -105,6 +110,29 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+
+    /** Plays the short settle motion on one tile. */
+    fun startTidy(item: BoardItem, collapse: Boolean) {
+        lastA11yKey = ""   // same number of tiles, but this one has a new description
+        if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        if (reduceMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()) { tidyItem = null; invalidate(); return }
+        tidyItem = item
+        tidyCollapse = collapse
+        tidyStart = android.os.SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
+    }
+
+    private fun currentLayout() = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
+
+    /** Distance in px from the bottom edge up to the top of the dock (or of the system bar, with a side rail). */
+    fun dockGap(): Int {
+        if (width == 0 || height == 0) return 0
+        val a = currentLayout()
+        return if (a.shelf == "bottom") dp(a.underShelf + 8f + dockTile(a) + 20f).roundToInt() else dp(navDp).roundToInt()
+    }
+
+    /** Width in px that the side rail takes from the left (0 with a bottom dock). */
+    fun railWidth(): Int = if (width == 0 || height == 0) 0 else dp(currentLayout().left).roundToInt()
 
     /** Expand the system notification shade (swipe-down gesture). Uses the hidden StatusBarManager. */
     @SuppressLint("WrongConstant")
@@ -130,7 +158,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun a11yApp(h: Hit): BoardApp? = h.app ?: (h.item as? AppItem)?.app
     private fun a11yDesc(h: Hit): String = when {
         a11yApp(h) != null -> a11yApp(h)!!.label
-        h.item is FolderItem -> "Folder ${(h.item as FolderItem).name}, ${(h.item as FolderItem).apps.size} apps"
+        h.item is FolderItem -> (h.item as FolderItem).let { f -> "Folder ${f.name}, ${f.apps.size} ${if (f.apps.size == 1) "app" else "apps"}" }
         else -> "Open app drawer"
     }
     inner class BoardA11y : ExploreByTouchHelper(this) {
@@ -198,7 +226,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val h = downHit
         if (moved) return@Runnable
         if (h != null && (h.item != null || h.app != null)) {
-            pickedUp = true; dragItem = h.item; dragApp = h.app
+            pickedUp = true; dragItem = h.item; dragApp = h.app; tidyItem = null
             dragFromDock = (h.item == null && h.app != null) // picked up from the rail/dock
             haptic()
             pressed = null; invalidate()
@@ -264,7 +292,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
     private fun drop(x: Float, y: Float) {
         val app = dragApp
-        // dock (rail) interactions, like macOS: drag in to pin, drag out to unpin
+        // dock (rail) interactions: drag in to pin, drag out to unpin
         if (dragFromDock) {
             if (app != null && !railRect.contains(x, y)) onUnpin(app)
             return
@@ -274,6 +302,16 @@ class BoardLauncherView(context: Context) : View(context) {
         val dragged = dragItem ?: return
         onLayoutWillChange()
         val target = hits.firstOrNull { it.item != null && it.item !== dragged && it.rect.contains(x, y) }?.item
+        if (target is AppItem && dragged is AppItem) {
+            val folder = onDropOnApp(target.app)
+            if (folder != null) {
+                // the home was reloaded, so the dragged tile is found again by its package
+                val tile = items.firstOrNull { it is AppItem && it.app.pkg == dragged.app.pkg }
+                if (tile != null && folder.apps.size < 12) { folder.apps.add(dragged.app); items = items.filter { it !== tile } }
+                onLayoutChanged()
+                return
+            }
+        }
         val list = items.toMutableList()
         list.remove(dragged)
         when {
@@ -318,7 +356,7 @@ class BoardLauncherView(context: Context) : View(context) {
         hits.clear()
         canvas.drawBitmap(BoardWallpaper.bitmap(width, height), 0f, 0f, wallPaint)
         if (dimAlpha > 0) { fill.shader = null; fill.color = Color.argb(dimAlpha, 0, 0, 0); canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill) }
-        val a = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
+        val a = currentLayout()
 
         val contentW = width - dp(a.left)
         var animating = false
@@ -358,7 +396,16 @@ class BoardLauncherView(context: Context) : View(context) {
             val tw0 = dp(a.t); val th0 = dp(a.th)
             val tw = tw0 * iconScale; val th = th0 * iconScale
             val txx = x + (tw0 - tw) / 2f; val tyy = y + (th0 - th) / 2f
+            val settling = item === tidyItem
+            if (settling) {
+                val elapsed = android.os.SystemClock.uptimeMillis() - tidyStart
+                val s = BoardTidy.scale(elapsed, tidyCollapse)
+                canvas.save()
+                canvas.scale(s, s, txx + tw / 2f, tyy + th / 2f)
+                if (elapsed >= BoardTidy.ANIM_MS) tidyItem = null else postInvalidateOnAnimation()
+            }
             drawItemTile(canvas, item, txx, tyy, tw, th)
+            if (settling) canvas.restore()
             val rect = RectF(x, y, x + tw0, y + th0 + dp(28))
             if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, txx, tyy, tw, th)
             if (dropTarget != null && abs(dropTarget!!.left - rect.left) < 1f && abs(dropTarget!!.top - rect.top) < 1f) {
@@ -478,14 +525,19 @@ class BoardLauncherView(context: Context) : View(context) {
         hits.add(Hit(RectF(ax, ay, ax + aw, ay + ah), null, null, onAz))
     }
 
+    /** Tile height of the bottom dock in dp: all pins and the A-Z key fit the width. */
+    private fun dockTile(a: BoardEngine.Layout): Float {
+        val count = pins.size + 1 // + A-Z
+        val barMax = a.usable.toFloat() - 2 * 24f
+        return (((barMax - (count - 1) * 16f - 20f) / count) * dockScale).coerceIn(32f, (barMax / count).coerceAtMost(80f))
+    }
+
     /** The dock as a horizontal bar near the bottom — used on tall screens (phones, folded/portrait). */
     private fun drawBottomDock(canvas: Canvas, a: BoardEngine.Layout) {
         if (a.shelf != "bottom") return
-        val show = pins; val n = show.size
-        val count = n + 1 // + A-Z
-        val usableW = a.usable.toFloat(); val side = 24f; val gap = 16f; val sepW = 20f
-        val barMax = usableW - 2 * side
-        val size = (((barMax - (count - 1) * gap - sepW) / count) * dockScale).coerceIn(32f, (barMax / count).coerceAtMost(80f))
+        val show = pins
+        val usableW = a.usable.toFloat(); val gap = 16f; val sepW = 20f
+        val size = dockTile(a)
         val tileH = size; val tileW = size * 60f / 64f
         // sequential layout (dp): pins, dashed sep, A-Z
         val xs = ArrayList<Float>(); var cur = 0f

@@ -23,6 +23,17 @@ class BoardLauncherActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("board", MODE_PRIVATE) }
     private var allApps: List<BoardApp> = emptyList()
     private var hiddenApps: List<BoardApp> = emptyList()
+    private var shownCounts: Map<String, Int> = emptyMap()
+    private var tidyOffer: List<Pair<String, String>> = emptyList()   // folder name to remaining package
+    private var tidyFolders = ""                                      // saved folders when the offer was made
+    private val undoBar by lazy {
+        BoardUndoBar(this).also {
+            addContentView(it, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
+        }
+    }
 
     private val appWidgetManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
     private val appWidgetHost by lazy { android.appwidget.AppWidgetHost(this, 0x4254) }
@@ -46,10 +57,11 @@ class BoardLauncherActivity : Activity() {
         menu.onHide = { app -> setHidden(app.pkg, true); loadApps() }
         folder = BoardFolder(this, root)
         folder.onChanged = { saveFolders() }
-        folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> f.name = n.ifBlank { "Folder" }; saveFolders(); folder.show(f) } }
+        folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> renameFolder(f, n.ifBlank { "Folder" }); folder.show(f) } }
         view.onOpenFolder = { f -> folder.show(f) }
         view.onLayoutWillChange = { undoSnapshot = snapshotLayout() }
-        view.onLayoutChanged = { saveFolders(); showUndo() }
+        view.onLayoutChanged = { saveFolders(); showUndo(); keepSnackVisible() }
+        view.onDropOnApp = { app -> reopenTidied(app) }
 
         settings = BoardSettings(this, root)
         settings.themes = BoardThemes.builtIn.map { it.id to it.name }
@@ -207,10 +219,20 @@ class BoardLauncherActivity : Activity() {
         allApps.filter { it.pkg !in inFolder && it.pkg !in pinnedPkgs }.forEach { items.add(AppItem(it)) }
         // Saved order is read before the folder loop: a folder that is left with one app hands it back to the order.
         var order = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
+        val kept = keptFolders()
+        val counts = HashMap<String, Int>()
+        val tidied = ArrayList<Pair<String, String>>()
         for ((name, pkgs) in folders) {
             val apps = pkgs.mapNotNull { p -> allApps.firstOrNull { it.pkg == p } }.toMutableList()
+            countFolder(counts, name, apps.size)
             if (BoardFolders.staysFolder(apps.size)) items.add(FolderItem(name, apps))
-            else apps.forEach { if (it.pkg !in pinnedPkgs) { items.add(AppItem(it)); order = BoardFolders.reorder(order, name, it.pkg) } }
+            else if (BoardTidy.keepsSingle(apps.size, name, kept)) items.add(FolderItem(name, apps))
+            else apps.forEach {
+                if (it.pkg !in pinnedPkgs) {
+                    items.add(AppItem(it)); order = BoardFolders.reorder(order, name, it.pkg)
+                    if (BoardTidy.justTidied(shownCounts[name] ?: 0, apps.size)) tidied.add(name to it.pkg)
+                }
+            }
         }
         val byToken = items.associateBy { tokenOf(it) }
         val ordered = ArrayList<BoardItem>()
@@ -221,6 +243,92 @@ class BoardLauncherActivity : Activity() {
         view.badgesEnabled = prefs.getBoolean("badges", true)
         view.applyPrefs()
         view.invalidate()
+        folderCountsChanged(counts)
+        if (tidied.isNotEmpty()) offerTidyUndo(tidied)
+        else if (tidyOffer.any { (counts[it.first] ?: 1) != 1 }) { tidyOffer = emptyList(); undoBar.close() }
+    }
+
+    // ---- folder tidy: a folder left with one app becomes that app, with an Undo ----
+    private fun keptFolders(): Set<String> = BoardTidy.parseKept(prefs.getString(BoardTidy.KEEP_KEY, "")!!)
+    private fun saveKept(kept: Set<String>) = prefs.edit().putString(BoardTidy.KEEP_KEY, BoardTidy.saveKept(kept)).apply()
+
+    /** New folders share a default name. The smallest one counts, so a full namesake never hides a one-app folder. */
+    private fun countFolder(counts: MutableMap<String, Int>, name: String, apps: Int) { counts[name] = minOf(counts[name] ?: apps, apps) }
+
+    /** Remembers what is shown, and forgets the keep choice of folders that are full again or gone. */
+    private fun folderCountsChanged(counts: Map<String, Int>) {
+        val kept = keptFolders(); val stillKept = BoardTidy.pruneKept(kept, counts)
+        if (stillKept != kept) saveKept(stillKept)
+        shownCounts = counts
+    }
+
+    private fun offerTidyUndo(tidied: List<Pair<String, String>>) {
+        tidyOffer = tidied
+        tidyFolders = prefs.getString("folders", "") ?: ""
+        view.items.firstOrNull { it is AppItem && it.app.pkg == tidied.first().second }?.let { view.startTidy(it, true) }
+        val text = if (tidied.size == 1) "Folder \"${tidied.first().first}\" tidied" else "${tidied.size} folders tidied"
+        // centred over the leaves: a side rail stays free
+        val side = view.railWidth() / 2
+        (undoBar.layoutParams as android.widget.FrameLayout.LayoutParams).apply { leftMargin = side; rightMargin = side }
+        undoBar.translationX = side.toFloat()
+        undoBar.show(text, "Undo", BoardTheme.paper, view.dockGap()) { undoTidy() }
+    }
+
+    /** With a side rail both messages sit at the bottom edge: the tidy bar moves up, so each Undo can be reached. */
+    private fun keepSnackVisible() {
+        val snack = snackView ?: return
+        if (tidyOffer.isEmpty() || !undoBar.isOpen) return
+        snack.post {
+            val lp = undoBar.layoutParams as android.widget.FrameLayout.LayoutParams
+            val clear = root.height - snack.top + (8 * resources.displayMetrics.density).roundToInt()
+            if (snack === snackView && lp.bottomMargin < clear) { lp.bottomMargin = clear; undoBar.layoutParams = lp }
+        }
+    }
+
+    /** Brings tidied folders back. Everything the user changed since then stays as it is. */
+    private fun undoTidy() {
+        val offer = tidyOffer
+        if (offer.isEmpty()) return
+        tidyOffer = emptyList(); undoBar.close()
+        val raw = prefs.getString("folders", "") ?: ""
+        val saved = if (raw.isBlank()) org.json.JSONArray() else runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return
+        val before = runCatching { org.json.JSONArray(tidyFolders) }.getOrDefault(org.json.JSONArray())
+        fun entries(a: org.json.JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
+        fun pkgs(o: org.json.JSONObject) = o.getJSONArray("pkgs").let { p -> (0 until p.length()).map { p.getString(it) } }
+        var order = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
+        val kept = keptFolders().toMutableSet()
+        for ((name, pkg) in offer) {
+            val holder = entries(saved).firstOrNull { pkg in pkgs(it) }
+            if (holder == null) {
+                val old = entries(before).firstOrNull { it.getString("name") == name && pkg in pkgs(it) } ?: continue
+                val placed = entries(saved).flatMap { pkgs(it) }.toSet()   // apps that found another folder stay there
+                saved.put(org.json.JSONObject(old.toString()).put("pkgs", org.json.JSONArray(pkgs(old).filter { it !in placed })))
+            } else if (holder.getString("name") != name) continue          // the app itself was moved to another folder
+            order = BoardTidy.restoreOrder(order, name, pkg)
+            kept.add(name)
+        }
+        prefs.edit().putString("folders", saved.toString()).putString("order", order.joinToString(",")).apply()
+        saveKept(kept)
+        loadApps()
+        folderWith(offer.first().first, offer.first().second)?.let { view.startTidy(it, false) }
+    }
+
+    private fun folderWith(name: String, pkg: String): FolderItem? =
+        view.items.filterIsInstance<FolderItem>().firstOrNull { f -> f.name == name && f.apps.any { it.pkg == pkg } }
+
+    /** An app dropped on a leaf that was just tidied goes into the old folder, while Undo is offered. */
+    private fun reopenTidied(target: BoardApp): FolderItem? {
+        val name = tidyOffer.firstOrNull { it.second == target.pkg }?.first ?: return null
+        if (!undoBar.isOpen) return null
+        undoTidy()
+        return folderWith(name, target.pkg)
+    }
+
+    private fun renameFolder(f: FolderItem, name: String) {
+        // only a one-app folder can be a kept one; a full namesake must not take the choice with it
+        if (!BoardFolders.staysFolder(f.apps.size)) saveKept(BoardTidy.renameKept(keptFolders(), f.name, name))
+        f.name = name
+        saveFolders()
     }
 
     private fun currentPins(): MutableList<String> {
@@ -379,6 +487,9 @@ class BoardLauncherActivity : Activity() {
             .putString("folders", arr.toString())
             .putString("order", view.items.joinToString(",") { tokenOf(it) })
             .apply()
+        val counts = HashMap<String, Int>()
+        view.items.filterIsInstance<FolderItem>().forEach { countFolder(counts, it.name, it.apps.size) }
+        folderCountsChanged(counts)
     }
 
     /** Dock pins: prefer common roles, otherwise the first few apps. */
