@@ -94,13 +94,32 @@ class BoardMargin(
             hostView.setOnLongClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onRemoveWidget(id); true
             }
-            // Board frame around the hosted widget
-            val frame = FrameLayout(act).apply {
-                background = android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dp(2).toInt(), Color.BLACK) }
-                setPadding(dp(2).toInt(), dp(2).toInt(), dp(2).toInt(), dp(2).toInt())
+            // Board window frame: title bar (app label + close box) + bevel + hard offset shadow,
+            // drawn around every hosted widget so third-party widgets look like Board (design review).
+            val label = runCatching { info.loadLabel(act.packageManager) }.getOrNull()?.toString() ?: "Widget"
+            val card = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = android.graphics.drawable.LayerDrawable(arrayOf(
+                    android.graphics.drawable.GradientDrawable().apply { setColor(Color.BLACK) },
+                    android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dp(2).toInt(), Color.BLACK) }
+                )).apply { setLayerInset(0, dp(3).toInt(), dp(3).toInt(), 0, 0); setLayerInset(1, 0, 0, dp(3).toInt(), dp(3).toInt()) }
+                setPadding(0, 0, dp(3).toInt(), dp(3).toInt())
             }
-            frame.addView(hostView)
-            col.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10).toInt() })
+            val bar = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(BoardTheme.case); setPadding(dp(10).toInt(), dp(4).toInt(), dp(6).toInt(), dp(4).toInt())
+            }
+            bar.addView(TextView(act).apply { text = label; typeface = chicago; textSize = 12f; setTextColor(BoardTheme.ink); maxLines = 1 },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            bar.addView(TextView(act).apply {
+                text = "×"; typeface = chicago; textSize = 16f; setTextColor(BoardTheme.lo)
+                setPadding(dp(10).toInt(), 0, dp(6).toInt(), 0)
+                setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onRemoveWidget(id) }
+            })
+            card.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26).toInt()))
+            card.addView(View(act).apply { setBackgroundColor(Color.BLACK) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2).toInt()))
+            card.addView(hostView)
+            col.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12).toInt() })
         }
     }
 
