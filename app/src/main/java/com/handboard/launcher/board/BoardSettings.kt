@@ -152,17 +152,27 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         scrim.addView(win)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = scrim
-        // open animation
-        win.alpha = 0f; win.scaleX = 0.98f; win.scaleY = 0.98f
-        win.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+        // grow-open (design: spring 300/0.88 ≈ a gentle overshoot, 620ms; instant under reduce motion)
+        if (!reduceMotion()) {
+            win.alpha = 0f; win.scaleX = 0.90f; win.scaleY = 0.90f
+            win.pivotX = root.width / 2f; win.pivotY = root.height * 0.6f
+            win.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(620)
+                .setInterpolator(android.view.animation.OvershootInterpolator(0.9f)).start()
+        }
         rebuild()
     }
+
+    private fun reduceMotion() = prefs.getBoolean("set:still", false)
 
     fun hide() {
         clearPopups()
         val o = overlay ?: return
         overlay = null
-        o.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(o) }.start()
+        if (reduceMotion()) { root.removeView(o); return }
+        val win = (o as? FrameLayout)?.getChildAt(0)
+        (win ?: o).pivotX = root.width / 2f; (win ?: o).pivotY = root.height * 0.6f
+        (win ?: o).animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(420)
+            .withEndAction { root.removeView(o) }.start()
     }
 
     private fun rebuild() { applyPaneVisibility(); buildSbody(); buildMbar(); buildDetail() }

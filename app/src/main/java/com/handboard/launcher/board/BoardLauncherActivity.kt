@@ -144,6 +144,21 @@ class BoardLauncherActivity : Activity() {
             else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
         }
+        applySystemBars()
+    }
+
+    /** Keep the system bars neutral (transparent), and tint their icons to suit the wallpaper —
+     *  per the design review: the launcher owns no status strip, it just sets icon colour. */
+    private fun applySystemBars() {
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        val w = BoardTheme.wallBase
+        val lum = (w[0] * 0.299 + w[1] * 0.587 + w[2] * 0.114) / 255.0
+        val lightBg = lum > 0.6  // bright wallpaper -> use dark icons
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightBg
+            isAppearanceLightNavigationBars = lightBg
+        }
     }
 
     private fun loadApps() {

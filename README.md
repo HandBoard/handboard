@@ -18,6 +18,10 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.7.0 — Live Settings previews.** Compact Board preview pinned above each relevant Settings
+  page (home / icons / badges / night / dock / motion) that redraws on every change.
+- **v0.6.0 — Accessibility (ADA).** Screen-reader nodes for every home tile / dock pin / folder /
+  A-Z via ExploreByTouchHelper (verified 40 named, clickable nodes); 48dp targets.
 - **v0.5.1 — App icon.** Pixel-art 3×3 tile launcher icon (adaptive + legacy).
 - **v0.5.0 — Full-screen Settings.** iPad-style full-screen Settings: 304dp sidebar (heading,
   search + magnifier, Board card, icon categories), main pane bar (back / title / Done), grouped

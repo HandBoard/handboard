@@ -90,9 +90,10 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         scrim.addView(win)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = scrim
+        BoardAnim.growIn(win)
     }
 
-    fun hide() { overlay?.let { root.removeView(it) }; overlay = null }
+    fun hide() { val o = overlay ?: return; overlay = null; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
 
     private fun rect(color: Int, border: Float) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color); setStroke(border.toInt(), Color.BLACK)
