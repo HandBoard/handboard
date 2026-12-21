@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
+import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -401,8 +402,9 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val chk = tv(if (on) "■" else "□", 18f, BoardTheme.ink)
         row.addView(chk)
-        row.contentDescription = r.label
-        row.setOnClickListener { on = !on; chk.text = if (on) "■" else "□"; writeBool(r, on) }
+        fun desc() { row.contentDescription = "${r.label}, ${if (on) "on" else "off"}, switch" }
+        desc()
+        row.setOnClickListener { on = !on; chk.text = if (on) "■" else "□"; desc(); writeBool(r, on) }
         return row
     }
 
@@ -412,10 +414,12 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val cur = readStr(r)
         val valTv = tv(r.opts.firstOrNull { it.first == cur }?.second ?: cur, 13f, BoardTheme.lo)
         row.addView(valTv); row.addView(chev())
+        fun desc() { row.contentDescription = "${r.label}, ${valTv.text}" }
+        desc()
         row.setOnClickListener {
             if (r.opts.isEmpty()) return@setOnClickListener
             pickerPopup(r.label, r.opts, readStr(r)) { v ->
-                writeStr(r, v); valTv.text = r.opts.firstOrNull { it.first == v }?.second ?: v
+                writeStr(r, v); valTv.text = r.opts.firstOrNull { it.first == v }?.second ?: v; desc()
                 if (r.key == "theme" || r.key == "night") rebuild()
             }
         }
@@ -425,10 +429,13 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun stepperRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase(); var v = readInt(r).coerceIn(r.min, r.max)
         row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val minus = stepBtn("–"); val valTv = tv("$v", 15f, BoardTheme.ink).apply { gravity = Gravity.CENTER; minWidth = dpi(34) }
-        val plus = stepBtn("+")
-        minus.setOnClickListener { if (v > r.min) { v--; valTv.text = "$v"; writeInt(r, v) } }
-        plus.setOnClickListener { if (v < r.max) { v++; valTv.text = "$v"; writeInt(r, v) } }
+        val minus = stepBtn("–").apply { contentDescription = "Decrease ${r.label}" }
+        val valTv = tv("$v", 15f, BoardTheme.ink).apply { gravity = Gravity.CENTER; minWidth = dpi(40) }
+        val plus = stepBtn("+").apply { contentDescription = "Increase ${r.label}" }
+        fun ann() { valTv.contentDescription = "${r.label}, $v" }
+        ann()
+        minus.setOnClickListener { if (v > r.min) { v--; valTv.text = "$v"; ann(); writeInt(r, v) } }
+        plus.setOnClickListener { if (v < r.max) { v++; valTv.text = "$v"; ann(); writeInt(r, v) } }
         row.addView(minus); row.addView(valTv); row.addView(plus)
         return row
     }
@@ -440,8 +447,8 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         var v = readInt(r).coerceIn(r.min, r.max)
         val valTv = tv("$v${r.unit}", 13f, BoardTheme.lo); top.addView(valTv)
         wrap.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        wrap.addView(Slider(act, r.min, r.max, v) { nv -> v = nv; valTv.text = "$v${r.unit}"; writeInt(r, v) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(24)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
+        wrap.addView(Slider(act, r.min, r.max, v, "${r.label}${if (r.unit.isNotEmpty()) "" else ""}") { nv -> v = nv; valTv.text = "$v${r.unit}"; writeInt(r, v) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(28)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
         return wrap
     }
 
@@ -452,6 +459,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val swatch = View(act).apply { background = GradientDrawable().apply { setColor(cur); setStroke(dpi(2), Color.BLACK) } }
         row.addView(swatch, LinearLayout.LayoutParams(dpi(34), dpi(22)))
         row.addView(chev())
+        row.contentDescription = "${r.label}, colour"
         row.setOnClickListener {
             colorPopup(r.label, readStr(r)) { hex ->
                 writeStr(r, hex); (swatch.background as GradientDrawable).setColor(runCatching { Color.parseColor(hex) }.getOrDefault(Color.WHITE))
@@ -634,9 +642,33 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
 
     // ================= slider =================
     @SuppressLint("ViewConstructor")
-    inner class Slider(ctx: android.content.Context, val lo: Int, val hi: Int, start: Int, val onChange: (Int) -> Unit) : View(ctx) {
+    inner class Slider(ctx: android.content.Context, val lo: Int, val hi: Int, start: Int, val a11yLabel: String = "", val onChange: (Int) -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private var value = start
+        init { isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; updateDesc() }
+        private fun updateDesc() { contentDescription = "$a11yLabel, $value" }
+        private fun setVal(nv: Int) {
+            val c = nv.coerceIn(lo, hi); if (c == value) return
+            value = c; invalidate(); onChange(value); updateDesc()
+            sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED)
+        }
+        override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            info.className = "android.widget.SeekBar"
+            info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            @Suppress("DEPRECATION")
+            info.rangeInfo = android.view.accessibility.AccessibilityNodeInfo.RangeInfo.obtain(
+                android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, lo.toFloat(), hi.toFloat(), value.toFloat())
+        }
+        override fun performAccessibilityAction(action: Int, args: Bundle?): Boolean {
+            val step = maxOf(1, (hi - lo) / 20)
+            return when (action) {
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { setVal(value + step); true }
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { setVal(value - step); true }
+                else -> super.performAccessibilityAction(action, args)
+            }
+        }
         override fun onDraw(c: Canvas) {
             val h = height.toFloat(); val w = width.toFloat(); val cy = h / 2; val trackT = dp(6)
             p.style = Paint.Style.FILL; p.color = BoardTheme.field; c.drawRect(0f, cy - trackT, w, cy + trackT, p)
