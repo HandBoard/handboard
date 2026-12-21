@@ -80,6 +80,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var badgeScale = 1f
     private var badgePos = "tr"
     private var labelBg = "None"            // None | Pill | Box
+    private var iconScale = 1f               // home icon size (0.5..1.5)
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -92,6 +93,7 @@ class BoardLauncherView(context: Context) : View(context) {
         badgeScale = (p.getInt("set:badgeSize", 100).coerceIn(50, 150)) / 100f
         badgePos = p.getString("set:badgePos", "tr") ?: "tr"
         labelBg = p.getString("set:homeLabelBg", "None") ?: "None"
+        iconScale = (p.getInt("set:homeIconSize", 100).coerceIn(50, 150)) / 100f
     }
 
     private fun haptic() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
@@ -339,15 +341,17 @@ class BoardLauncherView(context: Context) : View(context) {
             if (item === dragItem && pickedUp) return@forEachIndexed
             val col = i % 4; val row = i / 4
             val x = dp(leafX + a.m + col * pitchX) + dx; val y = dp(a.top + row * pitch)
-            val tw = dp(a.t); val th = dp(a.th)
-            drawItemTile(canvas, item, x, y, tw, th)
-            val rect = RectF(x, y, x + tw, y + th + dp(28))
-            if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, x, y, tw, th)
+            val tw0 = dp(a.t); val th0 = dp(a.th)
+            val tw = tw0 * iconScale; val th = th0 * iconScale
+            val txx = x + (tw0 - tw) / 2f; val tyy = y + (th0 - th) / 2f
+            drawItemTile(canvas, item, txx, tyy, tw, th)
+            val rect = RectF(x, y, x + tw0, y + th0 + dp(28))
+            if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, txx, tyy, tw, th)
             if (dropTarget != null && abs(dropTarget!!.left - rect.left) < 1f && abs(dropTarget!!.top - rect.top) < 1f) {
-                stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw + dp(2), y + th + dp(2), stroke)
+                stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw0 + dp(2), y + th0 + dp(2), stroke)
             }
-            if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw / 2f, y + th + dp(7), dp(a.pitchX - 6))
-            if (hasBadge(item)) drawBadge(canvas, x + tw, y)
+            if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, y + th0 + dp(7), dp(a.pitchX - 6))
+            if (hasBadge(item)) drawBadge(canvas, txx + tw, tyy)
             if (record) hits.add(Hit(rect, item, (item as? AppItem)?.app, {}))
         }
     }
