@@ -92,7 +92,50 @@ sort, icon/label sizing, label backgrounds. See README "Updates" and the release
   Fonts (needs Play Services, so untestable on the Fire).
 - Harden `BoardWallpaper` cache for unusual window sizes.
 
+## Release history
+The README "Updates" section is the canonical, human-readable changelog (v0.5.0 → latest). Earlier
+integer tags (v1–v4) were pre-semver and have been deleted. **Current version:** `versionCode`/
+`versionName` live in `app/build.gradle.kts` — bump both for the next release (next after 0.19.0 is
+0.20.0, versionCode 23).
+
+## SharedPreferences ("board") keys
+- Launcher state: `theme`, `night` (system/on/off), `labels` (bool), `badges` (bool), `pins`
+  (csv of packages), `widgets` (csv of appWidgetIds), `clabels` (JSON custom labels), `hidden`
+  (csv of hidden packages), `folders`/layout order keys, `fontOverride` (asset file or absent).
+- Every Settings control persists under `set:<key>` (e.g. `set:homeIconSize`, `set:homeLabelBg`,
+  `set:badgeColor`, `set:drSort`, `set:gridRows`, …). Keys match `BoardSettingsSpec`.
+- Backup/restore writes a JSON of these to app storage.
+
+## Known issues / caveats
+- **Test device is not at defaults.** During testing the Fire's prefs were left non-default (icon
+  size ~150%, label pill, maybe a non-Classic theme/font). The **shipped APK defaults are correct**
+  (100% / None / Classic / Jersey 25); this only affects that device. Clear app data or toggle the
+  settings to reset. (`run-as … sed` on the prefs file is finicky to quote — easier to use the UI.)
+- **Notification-shade swipe** uses `StatusBarManager.expandNotificationsPanel` via reflection +
+  `EXPAND_STATUS_BAR`; some OEMs/Fire may deny it (gesture then no-ops). Swipe-up→drawer is reliable.
+- **Wallpaper** can fall back to the system wallpaper at unusual forced window sizes (cache miss).
+- **`homeLabelFont`** (per-label font select) still shows spec option names and isn't wired to the
+  bundled fonts; the global **Font** picker (Look and feel) is the working one.
+- Full Downloadable-Fonts + any GMS-dependent feature can't be verified on the Fire (no Play Services).
+
+## Verifying the layout engine without a device
+`cd reference/bundle/board-handover/prototype && node -e '…layout(W,H,{nav})…'` runs the reference
+layout across form-factor vectors (phone/foldable/tablet) — the Kotlin `BoardEngine` mirrors it.
+`BoardEngineTest.kt` is the JVM unit test (`./gradlew test`).
+
+## GitHub / tooling
+- Org **HandBoard**; repo **handboard** (public). Auth: `gh` as `tktino` (org member). Token scopes
+  include `repo`/`workflow` but **not `delete_repo`** (can't delete repos via CLI; archive instead).
+- Releases are cut with `gh release create vX.Y.Z dist/handboard-vX.Y.Z.apk --repo HandBoard/handboard`.
+- `scripts/build.sh` builds a versioned APK into `dist/`.
+
+## Project memory
+Persistent notes for future Claude sessions live at
+`~/.claude/projects/-Users-tino/memory/` — `board-launcher.md` (this project), `feedback-no-premature-done.md`
+(the review bar: verify on-device before claiming done; engineer↔designer loop). Keep them current.
+
 ## Automation
 An hourly in-session cron (fires at :47) checks that a release went out in the last hour and, if
 not, diagnoses the blocker (build/adb/git) and resumes. It is **session-only and expires after 7
 days** — it does not survive Claude exiting, so on resume re-create it if you want the heartbeat.
+(To stop it now: it will simply stop when the session ends.)
