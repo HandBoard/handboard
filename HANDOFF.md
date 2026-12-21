@@ -83,9 +83,10 @@ font-scale, reduce-motion), app icon, phone/foldable bottom dock, gestures, fram
 sort, icon/label sizing, label backgrounds. See README "Updates" and the releases page.
 
 ## Backlog / what's next (also in BACKLOG.md)
-- **Accessibility (in progress):** make the Settings controls screen-reader operable — the custom
-  Slider needs a range node + actions; toggles/selects/steppers should announce state/value/role.
-  Then a full contrast audit across themes.
+- **Accessibility:** home nodes, font-scale, reduce-motion, and Settings controls (toggles/selects/
+  steppers/slider as a SeekBar range node) are all done + verified. Remaining: a full **WCAG contrast
+  audit** across the 8 themes (label/badge/ink on each wallpaper), and a11y nodes for the long-press
+  menu / folder / index windows.
 - Night schedule (sunset→sunrise); page indicator styles; folder auto-dissolve at one app.
 - Custom theme editor; icon packs (ADW appfilter); the full Google Fonts library via Downloadable
   Fonts (needs Play Services, so untestable on the Fire).
