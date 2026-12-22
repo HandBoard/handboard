@@ -76,8 +76,22 @@ object BoardKitArt {
                 line.color = if (BoardTheme.night) 0x60FFFFFF else 0x70405060; line.strokeWidth = u
                 rect.set(l + u / 2, t + u / 2, r - u / 2, b - u / 2); c.drawRoundRect(rect, rad, rad, line)
             }
+            KitLook.GLASS -> {
+                val dock = color == BoardTheme.railFill                       // the dock lets the wallpaper through
+                fill.style = Paint.Style.FILL; fill.color = 0x50000000; rect.set(l, t + 2 * u, r, b + 3 * u); c.drawRoundRect(rect, 12 * u, 12 * u, fill)
+                glass(c, l, t, r, b, u, if (dock) (color and 0xFFFFFF) or (0xA8 shl 24) else color, 12 * u, if (dock) (b - t) * .5f else minOf((b - t) * .5f, 26 * u))
+            }
         }
         return true
+    }
+
+    /** Dark glass: a rounded body, a lighter upper half and a bright edge. */
+    private fun glass(c: Canvas, l: Float, t: Float, r: Float, b: Float, u: Float, color: Int, rad: Float, shine: Float) {
+        fill.style = Paint.Style.FILL; fill.color = color
+        rect.set(l, t, r, b); c.drawRoundRect(rect, rad, rad, fill)
+        fill.color = 0x24FFFFFF; rect.set(l + u, t + u, r - u, t + shine); c.drawRoundRect(rect, rad * .8f, rad * .8f, fill)
+        line.color = 0x66FFFFFF; line.strokeWidth = u
+        rect.set(l + u / 2, t + u / 2, r - u / 2, b - u / 2); c.drawRoundRect(rect, rad, rad, line)
     }
 
     /** A window title bar with its close box; [close] receives where the box is drawn. */
@@ -116,6 +130,14 @@ object BoardKitArt {
                 fill.color = 0x80FFFFFF.toInt(); rect.set(close.left + s * .22f, close.top + s * .08f, close.right - s * .22f, close.top + s * .48f); c.drawOval(rect, fill)
                 tp.color = BoardTheme.ink; c.drawText(title, w / 2, base, tp)
             }
+            KitLook.GLASS -> {
+                box(c, 0f, 0f, w, h, BoardTheme.case); box(c, 0f, 0f, w, h * .5f, 0x30FFFFFF); box(c, 0f, h - u, w, h, 0x66FFFFFF)
+                close.set(10 * d, cy, 10 * d + s, cy + s); val m = s * .32f
+                fill.color = 0x40FFFFFF; c.drawCircle(close.centerX(), close.centerY(), s / 2, fill)
+                line.color = BoardTheme.ink; line.strokeWidth = 1.5f * u
+                c.drawLine(close.left + m, close.top + m, close.right - m, close.bottom - m, line); c.drawLine(close.right - m, close.top + m, close.left + m, close.bottom - m, line)
+                tp.color = BoardTheme.ink; c.drawText(title, w / 2, base, tp)
+            }
         }
         return true
     }
@@ -140,6 +162,7 @@ object BoardKitArt {
                 if (strong) box(c, 0f, 0f, w, h, Color.rgb(16, 18, 20))
                 box(c, o, o, w - o, h - o, BoardTheme.case); bevel(c, o, o, w - o, h - o, u, BoardTheme.case, false)
             }
+            KitLook.GLASS -> Art { c, w, h -> glass(c, 0f, 0f, w, h, u, if (strong) GLOSS_MAIN else BoardTheme.case, 9 * u, h * .5f) }
             KitLook.GLOSS -> Art { c, w, h ->
                 val r = h / 2
                 fill.style = Paint.Style.FILL; fill.color = if (strong) GLOSS_MAIN else BoardTheme.case
@@ -155,7 +178,7 @@ object BoardKitArt {
     /** Text colour that is readable on [button], or null for a theme without a kit. */
     fun buttonInk(strong: Boolean): Int? = when (look()) {
         KitLook.CURRENT -> null
-        KitLook.GLOSS -> if (strong) Color.WHITE else BoardTheme.ink
+        KitLook.GLOSS, KitLook.GLASS -> if (strong) Color.WHITE else BoardTheme.ink
         else -> BoardTheme.ink
     }
 
@@ -172,6 +195,13 @@ object BoardKitArt {
 
     /** The shine over a tile of a glossy kit: light above the middle, a soft glow at the bottom. */
     fun tileShine(c: Canvas, l: Float, t: Float, w: Float, h: Float) {
+        if (look() == KitLook.GLASS) {                          // one curved reflection over the upper half, inside the tile
+            val k = w * .06f
+            c.save(); c.clipRect(l + k, t + k, l + w - k, t + h - k)
+            fill.style = Paint.Style.FILL; fill.color = 0x5CFFFFFF
+            rect.set(l - w * .35f, t - h * .62f, l + w * 1.35f, t + h * .5f); c.drawOval(rect, fill)
+            c.restore(); return
+        }
         if (look() != KitLook.GLOSS) return
         val e = w * .07f; val r = w * .16f
         fill.style = Paint.Style.FILL; fill.color = 0x73FFFFFF

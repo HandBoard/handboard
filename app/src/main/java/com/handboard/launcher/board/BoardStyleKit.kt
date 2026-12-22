@@ -10,16 +10,16 @@ enum class KitTitleBar { CURRENT, STRIPED }
 enum class KitButton { CURRENT, SQUARE }
 
 /** How raised edges and shine are drawn. */
-enum class KitBevel { CURRENT, NONE, GLOSS, RAISED }
+enum class KitBevel { CURRENT, NONE, GLOSS, RAISED, GLASS }
 
 /** How the wallpaper is drawn. */
-enum class KitWallpaper { CURRENT, CHECKER, STRIPES }
+enum class KitWallpaper { CURRENT, CHECKER, STRIPES, GLOW }
 
 /** How app icons are drawn. */
 enum class KitIcon { CURRENT, DITHER_1BIT, GLOSS }
 
-/** How a kit is drawn as a whole: today's drawing, hard black frames, raised 3D edges, or glossy and rounded. */
-enum class KitLook { CURRENT, HARD, RAISED, GLOSS }
+/** How a kit is drawn as a whole: today's drawing, hard black frames, raised 3D edges, glossy and rounded, or dark glass. */
+enum class KitLook { CURRENT, HARD, RAISED, GLOSS, GLASS }
 
 /** One palette, ARGB ints. shade is for dither patterns only, never for text. */
 data class KitPalette(
@@ -55,6 +55,9 @@ object BoardStyleKits {
 
     /** Id of the Pinstripe kit. */
     const val PINSTRIPE_ID = "pinstripe"
+
+    /** Id of the Glassphone kit. */
+    const val GLASSPHONE_ID = "glassphone"
 
     /** Id of the Teal Desk kit. */
     const val TEAL_DESK_ID = "tealdesk"
@@ -111,16 +114,32 @@ object BoardStyleKits {
         KitBevel.RAISED, KitWallpaper.CURRENT, KitIcon.CURRENT
     )
 
+    /** Dark glass kit: shining tiles on a deep blue glow, a frosted dock, by day and darker by night. */
+    val GLASSPHONE = BoardStyleKit(
+        GLASSPHONE_ID, "Glassphone",
+        KitPalette(
+            0xFF20304A.toInt(), 0xFFF2F6FC.toInt(), 0xFF3F7CC0.toInt(),
+            0xFFB4C3D8.toInt(), 0xFF2B3E5E.toInt(), 0xFFF2F6FC.toInt()
+        ),
+        KitPalette(
+            0xFF121926.toInt(), 0xFFE6ECF5.toInt(), 0xFF1E3F66.toInt(),
+            0xFFA5B3C7.toInt(), 0xFF1B2638.toInt(), 0xFFE6ECF5.toInt()
+        ),
+        KitFrame.FRAMED, KitTitleBar.CURRENT, KitButton.CURRENT,
+        KitBevel.GLASS, KitWallpaper.GLOW, KitIcon.GLOSS
+    )
+
     /** Which drawing a kit gets (BoardKitArt). Its edges decide; a framed kit without raised edges or shine is drawn hard. */
     fun lookOf(kit: BoardStyleKit): KitLook = when {
         kit.bevel == KitBevel.RAISED -> KitLook.RAISED
         kit.bevel == KitBevel.GLOSS -> KitLook.GLOSS
+        kit.bevel == KitBevel.GLASS -> KitLook.GLASS
         kit.frame == KitFrame.FRAMED -> KitLook.HARD
         else -> KitLook.CURRENT
     }
 
     /** The registered kits (DEFAULT is not listed). */
-    val all: List<BoardStyleKit> = listOf(GREYBOX, PINSTRIPE, TEAL_DESK)
+    val all: List<BoardStyleKit> = listOf(GREYBOX, PINSTRIPE, TEAL_DESK, GLASSPHONE)
 
     /** The kit of a theme by its display name or its id; anything else gives DEFAULT. */
     fun forTheme(name: String): BoardStyleKit = all.firstOrNull { it.name == name || it.id == name } ?: DEFAULT

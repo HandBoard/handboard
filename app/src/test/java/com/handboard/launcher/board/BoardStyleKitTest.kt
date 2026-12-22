@@ -87,7 +87,7 @@ class BoardStyleKitTest {
     fun existingThemesHaveDefaultKit() {
         // Ensure that themes not explicitly defined in BoardStyleKits.all get the DEFAULT kit
         val defaultKit = BoardStyleKits.DEFAULT
-        val otherThemes = BoardThemes.all.filter { it.id != "greybox" && it.id != "tealdesk" && it.id != "pinstripe" }
+        val otherThemes = BoardThemes.all.filter { it.id != "greybox" && it.id != "tealdesk" && it.id != "pinstripe" && it.id != "glassphone" }
         for (theme in otherThemes) {
             val kit = BoardStyleKits.forTheme(theme.name)
             assertEquals("Theme ${theme.name} should have DEFAULT kit", defaultKit, kit)
