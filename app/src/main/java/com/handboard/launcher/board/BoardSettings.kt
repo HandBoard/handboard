@@ -104,6 +104,13 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private var currentPreview: BoardPreview? = null
     private var searchField: EditText? = null
 
+    /** Opens Settings at the page of a row. */
+    fun openAt(r: BoardSettingsSpec.Row) {
+        show(); query = ""
+        currentCat = r.path.first(); subPage = if (r.path.size >= 3) r.path[1] else null
+        showingList = false; rebuild()
+    }
+
     fun show() {
         hide()
         val scrim = FrameLayout(act)

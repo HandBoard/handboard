@@ -126,6 +126,12 @@ class BoardLauncherActivity : Activity() {
         }
         view.onAz = { index.show(allApps) }
         view.onGesture = { g -> runGesture(g) }
+        index.shortcuts = { allApps.flatMap { app -> shortcutsFor(app.pkg).map { (label, go) -> BoardIndex.Extra(label, app.label, go) } } }
+        index.settingsRows = { BoardSettingsSpec.ROWS.filter { it.type != "info" }.map { r -> BoardIndex.Extra(r.label, r.path.first()) { settings.openAt(r) } } }
+        index.searchWeb = { q ->
+            runCatching { startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { android.widget.Toast.makeText(this, "No app for web search found", android.widget.Toast.LENGTH_SHORT).show() }
+        }
         settings.onPickApp = { use -> index.show(allApps, "Open an app") { app -> use(app.pkg, app.label) } }
     }
 

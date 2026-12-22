@@ -35,6 +35,14 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
     val isOpen get() = overlay != null
     private var title = "All Apps"
+    /** Something search can find besides apps: what it says, where it belongs, what a tap does. */
+    class Extra(val label: String, val place: String, val run: () -> Unit)
+    /** App shortcuts, read off the main thread when a search starts. */
+    var shortcuts: () -> List<Extra> = { emptyList() }
+    var settingsRows: () -> List<Extra> = { emptyList() }
+    var searchWeb: (String) -> Unit = {}
+    private var foundShortcuts: List<Extra>? = null
+
     private var tapAction: (BoardApp) -> Unit = { it.launch(null) }
 
     fun show(apps: List<BoardApp>, title: String = "All Apps", focusSearch: Boolean = false, onTap: (BoardApp) -> Unit = { it.launch(null) }) {
@@ -75,8 +83,24 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, max(dp(BoardA11yTargets.MIN_TARGET_DP).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
         slp.setMargins(dp(12).toInt(), dp(12).toInt(), dp(12).toInt(), dp(6).toInt())
         win.addView(search, slp)
+        val full = title == "All Apps"                       // the whole search; the lists of hidden apps and of apps to pick stay plain
+        val extras = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12).toInt(), 0, dp(12).toInt(), dp(12).toInt()) }
+        foundShortcuts = null
+        search.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+        search.setOnEditorActionListener { _, id, _ ->
+            val first = grid.first()
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_GO || search.text.isBlank()) false
+            else { if (first != null) { hide(); tapAction(first) } else (0 until extras.childCount).map { extras.getChildAt(it) }.firstOrNull { it.isClickable }?.performClick(); true }
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scrim) { _, insets ->      // the list ends above the keyboard
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            val h = if (ime > 0) root.height - ime - top - dp(8).toInt() else (root.height * 0.86f).toInt()
+            if (lp.height != h) { lp.height = h; lp.gravity = if (ime > 0) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER; lp.topMargin = if (ime > 0) top else 0; win.layoutParams = lp }
+            insets
+        }
         search.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { grid.filter(s?.toString() ?: "") }
+            override fun afterTextChanged(s: Editable?) { grid.filter(s?.toString() ?: ""); if (full) showExtras(extras, s?.toString() ?: "") }
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
@@ -85,7 +109,10 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         grid = IndexGrid(act)
         grid.setApps(all)
         grid.onLaunch = { app -> hide(); tapAction(app) }
-        scroll.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(extras, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scroll.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         win.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         scrim.addView(win)
@@ -96,6 +123,31 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             search.requestFocus()
             (act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(search, 0)
         }
+    }
+
+    /** Below the apps: matching app shortcuts, matching settings, and the web. */
+    private fun showExtras(box: LinearLayout, q: String) {
+        box.removeAllViews()
+        if (q.isBlank()) return
+        fun head(t: String) = box.addView(android.widget.TextView(act).apply { text = t; typeface = uiFont; textSize = 12f; setTextColor(ink); setPadding(dp(4).toInt(), dp(12).toInt(), 0, dp(4).toInt()) })
+        fun row(e: Extra) = box.addView(android.widget.TextView(act).apply {
+            text = if (e.place.isEmpty()) e.label else e.label + "  ·  " + e.place; contentDescription = if (e.place.isEmpty()) e.label else e.label + ", " + e.place
+            typeface = uiFont; textSize = 15f; setTextColor(ink); gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(BoardA11yTargets.MIN_TARGET_DP).toInt(); setPadding(dp(12).toInt(), dp(6).toInt(), dp(12).toInt(), dp(6).toInt())
+            background = BoardKitArt.button(d, false) ?: rect(paper, dp(1.5f))
+            setOnClickListener { hide(); e.run() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6).toInt() })
+        val list = foundShortcuts
+        if (list == null) {
+            foundShortcuts = emptyList()
+            Thread { val found = shortcuts(); box.post { foundShortcuts = found; if (box.isAttachedToWindow) (box.tag as? String)?.let { showExtras(box, it) } } }.start()
+        }
+        box.tag = q
+        val cuts = BoardSearchRank.rank(q, list.orEmpty()) { it.label }.take(6)
+        if (cuts.isNotEmpty()) { head("App shortcuts"); cuts.forEach { row(it) } }
+        val rows = BoardSearchRank.rank(q, settingsRows()) { it.label }.take(6)
+        if (rows.isNotEmpty()) { head("Board settings"); rows.forEach { row(it) } }
+        head("Web"); row(Extra("Search the web for \"" + q.trim() + "\"", "") { searchWeb(q.trim()) })
     }
 
     fun hide() { val o = overlay ?: return; overlay = null; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
@@ -151,8 +203,10 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = a11y.dispatchKeyEvent(e) || super.dispatchKeyEvent(e)
 
         fun setApps(list: List<BoardApp>) { apps = list; shown = list; requestLayout(); invalidate() }
+        /** The best app for what is typed. */
+        fun first(): BoardApp? = shown.firstOrNull()
         fun filter(q: String) {
-            shown = if (q.isBlank()) apps else apps.filter { it.label.contains(q, true) }
+            shown = if (q.isBlank()) apps else BoardSearchRank.rank(q, apps) { it.label }
             requestLayout(); invalidate()
         }
 
