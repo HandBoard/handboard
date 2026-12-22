@@ -65,8 +65,8 @@ class BoardLauncherActivity : Activity() {
         view.onUnpin = { app -> unpinApp(app) }
         prompt = BoardPrompt(this, root)
         view.onAppLongPress = { app, x, y -> menu.show(app, x, y, shortcutsFor(app.pkg)) }
-        menu.onRename = { app -> prompt.show("Rename app", app.label) { n -> setCustomLabel(app.pkg, n); loadApps() } }
-        menu.onHide = { app -> setHidden(app.pkg, true); loadApps() }
+        menu.onRename = { app -> prompt.show("Rename app", app.label) { n -> setCustomLabel(app.pkg, n); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } } }
+        menu.onHide = { app -> setHidden(app.pkg, true); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } }
         folder = BoardFolder(this, root)
         folder.onChanged = { saveFolders() }
         folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> renameFolder(f, n.ifBlank { "Folder" }); showFolder(f) } }
@@ -83,7 +83,7 @@ class BoardLauncherActivity : Activity() {
         }
         editBar = BoardEditBar(this, root)
         view.onEditChanged = { showEditBar() }
-        menu.onSelect = { app -> startEdit(app) }
+        menu.onSelect = { app -> index.hide(); startEdit(app) }
         view.onDropOnApp = { app -> reopenTidied(app) }
 
         settings = BoardSettings(this, root)
@@ -128,6 +128,16 @@ class BoardLauncherActivity : Activity() {
         view.onGesture = { g -> runGesture(g) }
         index.shortcuts = { allApps.flatMap { app -> shortcutsFor(app.pkg).map { (label, go) -> BoardIndex.Extra(label, app.label, go) } } }
         index.settingsRows = { BoardSettingsSpec.ROWS.filter { it.type != "info" }.map { r -> BoardIndex.Extra(r.label, r.path.first()) { settings.openAt(r) } } }
+        index.categoryOf = { app -> categoryOf(app.pkg) }
+        index.onHold = { app, x, y ->
+            menu.show(app, x, y, shortcutsFor(app.pkg), listOf("Change category" to {
+                settings.choose("Category of ${app.label}", BoardDrawerCategories.systemCategories(), categoryOf(app.pkg)) { c ->
+                    val own = BoardDrawerCategories.parseOverrides(prefs.getString(BoardDrawerCategories.KEY, null)) + (app.pkg to c)
+                    prefs.edit().putString(BoardDrawerCategories.KEY, BoardDrawerCategories.saveOverrides(own)).apply()
+                    index.hide(); index.show(allApps, startTab = c)
+                }
+            }))
+        }
         index.searchWeb = { q ->
             runCatching { startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 .onFailure { android.widget.Toast.makeText(this, "No app for web search found", android.widget.Toast.LENGTH_SHORT).show() }
@@ -780,6 +790,13 @@ class BoardLauncherActivity : Activity() {
             BoardGestureActions.Action.VOICE -> runCatching { startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             BoardGestureActions.Action.OPEN_APP -> prefs.getString(g.appKey, null)?.let { pkg -> allApps.firstOrNull { it.pkg == pkg }?.launch?.invoke(null) }
         }
+    }
+
+    private val systemKinds = HashMap<String, Int>()
+    /** The drawer category of an app: the own choice, else what its name or the system says. */
+    private fun categoryOf(pkg: String): String {
+        val kind = systemKinds.getOrPut(pkg) { runCatching { packageManager.getApplicationInfo(pkg, 0).category }.getOrDefault(-1) }
+        return BoardDrawerCategories.getCategory(pkg, BoardDrawerCategories.guess(pkg, kind), BoardDrawerCategories.parseOverrides(prefs.getString(BoardDrawerCategories.KEY, null)))
     }
 
     // ---- edit mode: select several tiles, move them together or make a folder ----

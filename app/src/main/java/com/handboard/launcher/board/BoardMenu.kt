@@ -32,7 +32,8 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
     var onHide: (BoardApp) -> Unit = {}
     var onSelect: (BoardApp) -> Unit = {}
 
-    fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList()) {
+    /** [own] are extra rows of the place the menu was opened from. */
+    fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList(), own: List<Pair<String, () -> Unit>> = emptyList()) {
         hide()
         val scrim = FrameLayout(act)
         scrim.setOnClickListener { hide() }
@@ -81,6 +82,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         row("Pin to dock") { onPin(app) }
         row("Select several") { onSelect(app) }
         row("Rename") { onRename(app) }
+        own.forEach { (label, go) -> row(label) { go() } }
         row("Hide app") { onHide(app) }
         row("App info") {
             runCatching { act.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

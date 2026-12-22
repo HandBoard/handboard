@@ -530,6 +530,9 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun openUrl(u: String) { runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 
     // ================= popups =================
+    /** A list to choose from, over whatever is open. */
+    fun choose(title: String, options: List<String>, current: String, onPick: (String) -> Unit) = pickerPopup(title, options.map { it to it }, current, onPick)
+
     private fun pickerPopup(title: String, opts: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
         popup(title) { col ->
             val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }

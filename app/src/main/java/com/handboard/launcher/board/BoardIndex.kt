@@ -42,10 +42,39 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     var settingsRows: () -> List<Extra> = { emptyList() }
     var searchWeb: (String) -> Unit = {}
     private var foundShortcuts: List<Extra>? = null
+    /** The category of an app, for the tabs; null keeps the drawer without tabs. */
+    var categoryOf: ((BoardApp) -> String)? = null
+    /** An app was held: the app and the place on the screen. */
+    var onHold: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
+    private var tab = BoardDrawerCategories.ALL_APPS
+
+    /** One row of tabs that scrolls sideways when it does not fit. */
+    private fun tabRow(pick: (String) -> Unit): View? {
+        val of = categoryOf ?: return null
+        val tabs = BoardDrawerCategories.getActiveCategories(BoardDrawerCategories.systemCategories(), all.associate { it.pkg to of(it) })
+        if (tabs.size < 3) return null
+        if (tab !in tabs) tab = BoardDrawerCategories.ALL_APPS
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        fun fill() {
+            row.removeAllViews()
+            for (t in tabs) row.addView(android.widget.TextView(act).apply {
+                val on = t == tab
+                text = t; typeface = uiFont; textSize = 14f; gravity = Gravity.CENTER; isSelected = on; contentDescription = t
+                setTextColor(if (on) paper else ink); background = rect(if (on) ink else paper, dp(1.5f))
+                minHeight = dp(BoardA11yTargets.MIN_TARGET_DP).toInt(); minWidth = dp(BoardA11yTargets.MIN_TARGET_DP).toInt(); setPadding(dp(14).toInt(), 0, dp(14).toInt(), 0)
+                setOnClickListener { tab = t; fill(); pick(t) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6).toInt() })
+        }
+        fill()
+        return android.widget.HorizontalScrollView(act).apply {
+            post { row.getChildAt(tabs.indexOf(tab))?.let { scrollTo((it.left - dp(40).toInt()).coerceAtLeast(0), 0) } }     // the chosen tab is in view
+            isHorizontalScrollBarEnabled = false; addView(row); setPadding(dp(12).toInt(), 0, dp(12).toInt(), dp(4).toInt()); clipToPadding = false }
+    }
+    private fun inTab() = categoryOf?.let { of -> if (tab == BoardDrawerCategories.ALL_APPS) all else all.filter { of(it) == tab } } ?: all
 
     private var tapAction: (BoardApp) -> Unit = { it.launch(null) }
 
-    fun show(apps: List<BoardApp>, title: String = "All Apps", focusSearch: Boolean = false, onTap: (BoardApp) -> Unit = { it.launch(null) }) {
+    fun show(apps: List<BoardApp>, title: String = "All Apps", focusSearch: Boolean = false, startTab: String = BoardDrawerCategories.ALL_APPS, onTap: (BoardApp) -> Unit = { it.launch(null) }) {
         if (overlay != null) return
         this.title = title; this.tapAction = onTap
         all = apps                                   // already in the order chosen in Settings, App drawer, Sort apps by
@@ -105,9 +134,12 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
 
-        val scroll = ScrollView(act); scroll.isFillViewport = true
         grid = IndexGrid(act)
-        grid.setApps(all)
+        tab = startTab
+        if (full) tabRow { grid.setApps(inTab()); search.text.clear() }?.let { win.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        val scroll = ScrollView(act); scroll.isFillViewport = true
+        grid.setApps(if (full) inTab() else all)
+        grid.onHeld = { app, x, y -> if (full) onHold(app, x, y) }
         grid.onLaunch = { app -> hide(); tapAction(app) }
         val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         column.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -193,6 +225,13 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private var apps: List<BoardApp> = emptyList()
         private var shown: List<BoardApp> = emptyList()
         var onLaunch: (BoardApp) -> Unit = {}
+        var onHeld: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
+        private val taps = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            private fun at(e: MotionEvent) = hitRects.firstOrNull { it.first.contains(e.x, e.y) }?.second
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean { at(e)?.let { onLaunch(it) }; return true }
+            override fun onLongPress(e: MotionEvent) { at(e)?.let { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onHeld(it, e.rawX, e.rawY) } }
+        })
         private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER }
         private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
         private var cols = 1
@@ -206,7 +245,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         /** The best app for what is typed. */
         fun first(): BoardApp? = shown.firstOrNull()
         fun filter(q: String) {
-            shown = if (q.isBlank()) apps else BoardSearchRank.rank(q, apps) { it.label }
+            shown = if (q.isBlank()) apps else BoardSearchRank.rank(q, all) { it.label }      // a search always looks at every app
             requestLayout(); invalidate()
         }
 
@@ -252,10 +291,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             return listOf(ellipsize(name, maxW))
         }
 
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_UP)
-                hitRects.firstOrNull { it.first.contains(e.x, e.y) }?.let { onLaunch(it.second); return true }
-            return true
-        }
+        @SuppressLint("ClickableViewAccessibility")          // the screen reader uses the nodes of BoardTileA11y
+        override fun onTouchEvent(e: MotionEvent): Boolean = taps.onTouchEvent(e)
     }
 }
