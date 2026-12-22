@@ -72,6 +72,12 @@ class BoardLauncherView(context: Context) : View(context) {
     var pins: List<BoardApp> = emptyList()
     var onAz: () -> Unit = {}
     var onGesture: (BoardGestureActions.Gesture) -> Unit = {}
+    /** A finger starts to pull up. True when that opens the drawer, which then follows: onDrawerPull with px gone up, onDrawerLet with px per second. */
+    var onDrawerStart: () -> Boolean = { false }
+    var onDrawerPull: (Float) -> Unit = {}
+    var onDrawerLet: (Float) -> Unit = {}
+    private var pullsDrawer = false
+    private fun letDrawer(speed: Float) { if (pullsDrawer) { pullsDrawer = false; onDrawerLet(speed) } }
     var onAppLongPress: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
     var onOpenFolder: (FolderItem) -> Unit = {}
     var onLayoutChanged: () -> Unit = {}
@@ -717,7 +723,7 @@ class BoardLauncherView(context: Context) : View(context) {
         fun span() = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> twoDown = false
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !pickedUp && !edit.isActive) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !pickedUp && !pullsDrawer && !edit.isActive) {
                 handler.removeCallbacks(pickup); twoDown = true; pressed = null; moved = false; if (sideways) { sideways = false; release(0f) }
                 twoSpan = span(); twoY = (e.getY(0) + e.getY(1)) / 2; invalidate()
             }
@@ -737,7 +743,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (twoFingers(e)) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false; far = 0.0
+                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false; far = 0.0; letDrawer(0f)
                 speedo?.recycle(); speedo = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
                 if (settling && abs(pageOff) > slop) {          // a moving page is caught where it is
                     settling = false; sideways = true; moved = true; grabbedAt = pageOff; downHit = null; pressed = null; invalidate()
@@ -760,8 +766,10 @@ class BoardLauncherView(context: Context) : View(context) {
                     if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
                         moved = true; handler.removeCallbacks(pickup); pressed = null; settling = false
                         sideways = abs(e.x - downX) > abs(e.y - downY); if (sideways) downX = e.x      // no jump when the movement starts
+                        if (!sideways && e.y < downY && !edit.isActive && onDrawerStart()) { pullsDrawer = true; downY = e.y }
                         invalidate()
                     }
+                    if (pullsDrawer) onDrawerPull(downY - e.y)
                     if (sideways) { pageOff = BoardPaging.offset(grabbedAt + e.x - downX, pageWay(), page == 0, page == screens - 1); if (pageOff < -slop) wentLeft = true; invalidate() }
                 }
             }
@@ -778,6 +786,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 } else if (moved) {
                     val dx = e.x - downX; val dy = e.y - downY
                     if (sideways) { /* the page settles below */ }
+                    else if (pullsDrawer) { speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); letDrawer(-(speedo?.yVelocity ?: 0f)) }
                     else if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
                     else if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
                         onGesture(if (dy > 0) BoardGestureActions.Gesture.SWIPE_DOWN else BoardGestureActions.Gesture.SWIPE_UP)
@@ -808,7 +817,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; dragApp = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; invalidate() }
         }
         return true
     }

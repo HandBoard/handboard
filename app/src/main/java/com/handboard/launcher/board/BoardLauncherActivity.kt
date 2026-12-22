@@ -136,6 +136,12 @@ class BoardLauncherActivity : Activity() {
         }
         view.onAz = { index.show(allApps) }
         view.onGesture = { g -> runGesture(g) }
+        view.onDrawerStart = {
+            val g = BoardGestureActions.Gesture.SWIPE_UP
+            (BoardGestureActions.parse(prefs.getString(g.prefKey, null), g) == BoardGestureActions.Action.DRAWER).also { if (it) index.pullStart(allApps) }
+        }
+        view.onDrawerPull = { up -> index.pullTo(BoardDrawerPull.progress(0f, up, index.pullWay())) }
+        view.onDrawerLet = { speed -> index.pullEnd(speed, false) }
         index.shortcuts = { allApps.flatMap { app -> shortcutsFor(app.pkg).map { (label, go) -> BoardIndex.Extra(label, app.label, go) } } }
         index.settingsRows = { BoardSettingsSpec.ROWS.filter { it.type != "info" && it.type != "action" && BoardLive.shown(it.type, it.key, false) }.map { r -> BoardIndex.Extra(r.label, r.path.first()) { settings.openAt(r) } } }
         index.categoryOf = { app -> categoryOf(app.pkg) }

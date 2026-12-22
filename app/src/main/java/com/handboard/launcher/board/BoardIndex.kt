@@ -30,6 +30,87 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     private val ink get() = BoardTheme.ink
     private val paper get() = BoardTheme.paper
     private var overlay: View? = null
+    // ---- the drawer under the finger (BoardDrawerPull has the rules) ----
+    private var win: View? = null
+    private var list: ScrollView? = null
+    private var at = 1f                             // 0 below the screen, 1 open
+    private var settling = false
+    private var settleFrom = 0f; private var settleTo = 1f; private var settleSpeed = 0f; private var settleStart = 0L
+    private val still get() = act.getSharedPreferences("board", android.content.Context.MODE_PRIVATE).getBoolean("set:still", false)
+    /** The way of the window from below the screen to its place. */
+    fun pullWay() = root.height * 0.93f
+
+    private fun place(p: Float) {
+        at = p
+        win?.translationY = (1f - p) * pullWay()
+        val c = BoardTheme.scrim
+        overlay?.setBackgroundColor(Color.argb(BoardDrawerPull.dim(p, Color.alpha(c)), Color.red(c), Color.green(c), Color.blue(c)))
+    }
+
+    /** Opens the drawer out of sight, for a finger that pulls it up. */
+    fun pullStart(apps: List<BoardApp>) { if (overlay == null) { show(apps, grow = false); place(0f) } }
+    fun pullTo(p: Float) { settling = false; place(p) }
+
+    /** The finger let go: [upSpeed] in px per second. The drawer opens or falls back from where it is. */
+    fun pullEnd(upSpeed: Float, wasOpen: Boolean) {
+        val o = overlay ?: return
+        val open = BoardDrawerPull.settle(at, upSpeed, dp(420), wasOpen)
+        if (still) { if (open) place(1f) else drop(o); return }
+        settleFrom = at; settleTo = if (open) 1f else 0f; settleSpeed = upSpeed / pullWay(); settleStart = System.nanoTime()
+        if (!settling) { settling = true; o.postOnAnimation(settle) }
+    }
+    private val settle: Runnable = object : Runnable {
+        override fun run() {
+            val o = overlay ?: return
+            if (!settling) return
+            val t = (System.nanoTime() - settleStart) / 1e9f
+            place(BoardDrawerPull.spring(settleFrom, settleTo, settleSpeed, t))
+            if (t > 0.6f || t > 0.1f && kotlin.math.abs(at - settleTo) < 0.0015f) { settling = false; place(settleTo); if (settleTo == 0f) drop(o) }
+            else o.postOnAnimation(this)
+        }
+    }
+    private fun drop(o: View) {
+        settling = false; overlay = null; win = null; list = null; hideKeys(o); root.removeView(o)
+    }
+    private fun hideKeys(o: View) { (act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(o.windowToken, 0) }
+
+    /** The dark layer behind the window. It takes over a finger that pulls the window down or touches it while it moves. */
+    private inner class Scrim(ctx: android.content.Context) : FrameLayout(ctx) {
+        private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+        private var x0 = 0f; private var y0 = 0f; private var from = 1f; private var mine = false; private var onList = false
+        private var speedo: android.view.VelocityTracker? = null
+        private fun listTop() = !onList || (list?.scrollY ?: 0) == 0
+        private fun down(e: MotionEvent) {
+            speedo?.recycle(); speedo = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+            x0 = e.x; y0 = e.y; from = at; mine = settling
+            settling = false
+            val at = IntArray(2); list?.getLocationInWindow(at); val me = IntArray(2); getLocationInWindow(me)
+            onList = e.y >= at[1] - me[1]
+        }
+        private fun follow(e: MotionEvent) {
+            speedo?.addMovement(e)
+            if (!mine && BoardDrawerPull.closes(listTop(), e.y - y0, e.x - x0, slop)) { mine = true; y0 = e.y; from = at }
+            if (mine) place(BoardDrawerPull.progress(from, y0 - e.y, pullWay()))
+        }
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) { MotionEvent.ACTION_DOWN -> down(e); MotionEvent.ACTION_MOVE -> follow(e) }
+            return mine
+        }
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> { val before = mine; follow(e); if (mine && !before) isPressed = false }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (mine) {
+                    mine = false; isPressed = false
+                    speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000))
+                    pullEnd(if (e.actionMasked == MotionEvent.ACTION_CANCEL) 0f else -(speedo?.yVelocity ?: 0f), from > 0.75f)
+                    cancelLongPress(); return true
+                }
+            }
+            return if (mine) true else super.onTouchEvent(e)
+        }
+    }
+
     private var all: List<BoardApp> = emptyList()
     private lateinit var grid: IndexGrid
 
@@ -74,12 +155,12 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
     private var tapAction: (BoardApp) -> Unit = { it.launch(null) }
 
-    fun show(apps: List<BoardApp>, title: String = "All Apps", focusSearch: Boolean = false, startTab: String = BoardDrawerCategories.ALL_APPS, onTap: (BoardApp) -> Unit = { it.launch(null) }) {
+    fun show(apps: List<BoardApp>, title: String = "All Apps", focusSearch: Boolean = false, startTab: String = BoardDrawerCategories.ALL_APPS, grow: Boolean = true, onTap: (BoardApp) -> Unit = { it.launch(null) }) {
         if (overlay != null) return
         this.title = title; this.tapAction = onTap
         all = apps                                   // already in the order chosen in Settings, App drawer, Sort apps by
 
-        val scrim = FrameLayout(act)
+        val scrim = Scrim(act)
         scrim.setBackgroundColor(BoardTheme.scrim)
         scrim.setOnClickListener { hide() }
 
@@ -149,8 +230,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
         scrim.addView(win)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        overlay = scrim
-        BoardAnim.growIn(win)
+        overlay = scrim; this.win = win; list = scroll; at = 1f; settling = false
+        if (grow) BoardAnim.growIn(win)
         if (focusSearch) search.post {
             search.requestFocus()
             (act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(search, 0)
@@ -182,7 +263,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         head("Web"); row(Extra("Search the web for \"" + q.trim() + "\"", "") { searchWeb(q.trim()) })
     }
 
-    fun hide() { val o = overlay ?: return; overlay = null; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
+    fun hide() { val o = overlay ?: return; overlay = null; win = null; list = null; settling = false; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
 
     private fun rect(color: Int, border: Float) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color); setStroke(border.toInt(), Color.BLACK)
