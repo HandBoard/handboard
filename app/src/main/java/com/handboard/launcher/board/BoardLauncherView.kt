@@ -190,7 +190,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var toastLastY = 0f
     private val toastShown get() = toast.let { it != null && it.phase != UndoToastPhase.HIDDEN }
     private val toastFocus get() = toastShown && toast?.focusReady == true
-    private fun toastTextSize() = dp(15) * resources.configuration.fontScale.coerceIn(1f, 2f)
+    private fun toastTextSize() = BoardFontScale.scaled(dp(15), resources.configuration.fontScale.coerceIn(1f, 2f))
 
     /** Shows the toast for this change; a toast that is already up is replaced. */
     fun showUndoToast(entry: BoardUndoEntry, nowMs: Long) {
@@ -891,7 +891,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private val fontScale get() = resources.configuration.fontScale.coerceIn(1f, 1.5f)
 
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
-        txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12) * fontScale * labelScale
+        txt.textAlign = Paint.Align.CENTER; txt.textSize = BoardFontScale.scaled(dp(12), fontScale) * labelScale
         val tint = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale

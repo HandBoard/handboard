@@ -558,10 +558,12 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     // ================= search =================
     private fun searchBar(): View {
         val wrap = FrameLayout(act).apply { setPadding(dpi(16), dpi(8), dpi(16), dpi(12)); setBackgroundColor(BoardTheme.case) }
+        val icon = BoardFontScale.scaled(18f, act.resources.configuration.fontScale.coerceAtLeast(1f))   // the magnifier grows with the text
         val f = EditText(act).apply {
+            minimumHeight = dpi(BoardA11yTargets.MIN_TARGET_DP)
             hint = "Search"; typeface = boardFont; textSize = 14f
             setTextColor(BoardTheme.ink); setHintTextColor(BoardTheme.lo)
-            setPadding(dpi(36), dpi(8), dpi(12), dpi(8))
+            setPadding(dpi(icon + 18f), dpi(8), dpi(12), dpi(8))
             background = GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
             isSingleLine = true
             addTextChangedListener(object : android.text.TextWatcher {
@@ -571,10 +573,9 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             })
         }
         searchField = f
-        // MIN_TARGET_DP: expand search field touch target to 48 dp.
-        wrap.addView(f, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(BoardA11yTargets.MIN_TARGET_DP)))
-        wrap.addView(ImageView(act).apply { setImageBitmap(BoardArt.glyphBitmap("magnifying-glass", dpi(18).toInt().coerceAtLeast(10), BoardTheme.ink)) },
-            FrameLayout.LayoutParams(dpi(18), dpi(18)).apply { gravity = Gravity.CENTER_VERTICAL; leftMargin = dpi(10) })
+        wrap.addView(f, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        wrap.addView(ImageView(act).apply { setImageBitmap(BoardArt.glyphBitmap("magnifying-glass", dpi(icon).coerceAtLeast(10), BoardTheme.ink)) },
+            FrameLayout.LayoutParams(dpi(icon), dpi(icon)).apply { gravity = Gravity.CENTER_VERTICAL; leftMargin = dpi(10) })
         return wrap
     }
 
