@@ -345,6 +345,12 @@ object BoardArt {
             canvas.drawBitmap(packIcon, null, packDst, TILE_PAINT)
             return
         }
+        val kitIcon = BoardKitIcons.iconFor(pkg)
+        if (kitIcon != null) {
+            packDst.set(left, top, left + w, top + h)
+            canvas.drawBitmap(kitIcon, null, packDst, TILE_PAINT)
+            return
+        }
         val g = knownGlyph(label)
         if (g != null) drawTile(canvas, g, left, top, w, h)
         else drawRealTile(canvas, pkg, icon, left, top, w, h)

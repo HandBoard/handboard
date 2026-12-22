@@ -97,6 +97,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var dockBgOn = true                // Show dock background (Settings, Dock)
     private var homeLocked = false             // Lock desktop (Settings, Home screen)
     private var iconPackSaved = ""                // Icon pack (Settings, Icons)
+    private var kitKeySaved = ""                  // style kit and night mode last applied
     var onIconPack: (() -> Unit)? = null          // called when the chosen pack changes
 
     fun applyPrefs() {
@@ -118,7 +119,17 @@ class BoardLauncherView(context: Context) : View(context) {
         homeLocked = p.getBoolean("set:lock", false)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
+        val kit = BoardStyleKits.forTheme(BoardThemes.active.id)
+        val night = BoardTheme.night
+        BoardKitWallpaper.select(kit, night, false)
+        val kitKey = kit.id + (if (night) "/n" else "/d")
+        if (kitKey != kitKeySaved) { kitKeySaved = kitKey; onIconPack?.invoke() }
     }
+
+    /** The style kit of the active theme. */
+    fun currentKit(): BoardStyleKit = BoardStyleKits.forTheme(BoardThemes.active.id)
+    /** True in night mode. */
+    fun currentNight(): Boolean = BoardTheme.night
 
     /** A drag on a locked home changes nothing; a screen reader says why. */
     private fun refuseDrag() = announceForAccessibility("Home screen is locked")
@@ -229,6 +240,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        BoardKitWallpaper.prepare(w, h)
         if (toast != null) placeUndoToast()
     }
 

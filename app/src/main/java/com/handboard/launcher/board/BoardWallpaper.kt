@@ -19,6 +19,7 @@ object BoardWallpaper {
     fun invalidate() { cached?.recycle(); cached = null; cw = 0; ch = 0 }
 
     fun bitmap(w: Int, h: Int): Bitmap {
+        BoardKitWallpaper.bitmap(w, h)?.let { return it }
         cached?.let { if (cw == w && ch == h && cNight == BoardTheme.night) return it }
         val dark = BoardTheme.wallDark; val base = BoardTheme.wallBase; val light = BoardTheme.wallLight
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
