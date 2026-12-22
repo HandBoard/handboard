@@ -50,6 +50,9 @@ object BoardStyleKits {
     /** Id of the Greybox kit. */
     const val GREYBOX_ID = "greybox"
 
+    /** Id of the Pinstripe kit. */
+    const val PINSTRIPE_ID = "pinstripe"
+
     /** The kit of every theme that has none: the drawing the app has today. */
     val DEFAULT = BoardStyleKit(
         "default", "Default", null, null,
@@ -72,8 +75,23 @@ object BoardStyleKits {
         KitBevel.NONE, KitWallpaper.CHECKER, KitIcon.DITHER_1BIT
     )
 
+    /** Glossy kit: cool light surfaces with fine stripes by day, deep slate by night. */
+    val PINSTRIPE = BoardStyleKit(
+        PINSTRIPE_ID, "Pinstripe",
+        KitPalette(
+            0xFFF2F4F7.toInt(), 0xFF1A1C20.toInt(), 0xFFD6DCE4.toInt(),
+            0xFF4A505A.toInt(), 0xFFE3E8EF.toInt(), 0xFF1A1C20.toInt()
+        ),
+        KitPalette(
+            0xFF1C1F24.toInt(), 0xFFEEF1F5.toInt(), 0xFF2C3138.toInt(),
+            0xFFB4BCC8.toInt(), 0xFF2A2F36.toInt(), 0xFFEEF1F5.toInt()
+        ),
+        KitFrame.FRAMED, KitTitleBar.STRIPED, KitButton.SQUARE,
+        KitBevel.GLOSS, KitWallpaper.CHECKER, KitIcon.DITHER_1BIT
+    )
+
     /** The registered kits (DEFAULT is not listed). */
-    val all: List<BoardStyleKit> = listOf(GREYBOX)
+    val all: List<BoardStyleKit> = listOf(GREYBOX, PINSTRIPE)
 
     /** The kit of a theme by its display name; any other name gives DEFAULT. */
     fun forTheme(name: String): BoardStyleKit = all.firstOrNull { it.name == name } ?: DEFAULT
