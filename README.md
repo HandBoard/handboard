@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.35.1 — Fix: Every clickable element has a label a screen reader can speak** (fix: Every clickable element has a label a screen reader can speak).
 - **v0.35.0 — Pages window: see, add, remove, reorder home pages and pick the default** (pages window: see, add, remove, reorder home pages and pick the default).
 - **v0.34.1 — Fix: Text at 200 percent font size is not clipped and does not overlap** (fix: Text at 200 percent font size is not clipped and does not overlap).
 - **v0.34.0 — Home Page Manager: Add, Remove, Reorder, Default** (home Page Manager: Add, Remove, Reorder, Default).
