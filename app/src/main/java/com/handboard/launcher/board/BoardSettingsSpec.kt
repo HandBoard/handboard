@@ -50,6 +50,7 @@ object BoardSettingsSpec {
         Row(listOf("Home icons","Labels"), "select", "homeLabelFont", "Label font", "pixel", opts=listOf("System" to "System","pixel" to "pixel","Condensed" to "Condensed","Medium" to "Medium","Light" to "Light","Black" to "Black")),
         Row(listOf("Home icons","Labels"), "toggle", "homeLabelShadow", "Label shadow", true, live="lsh"),
         Row(listOf("Home icons","Labels"), "select", "homeLabelBg", "Label background", "None", opts=listOf("None" to "None","Pill" to "Pill","Box" to "Box"), live="lbg"),
+        Row(listOf("Home icons","Icon pack"), "select", "iconPack", "Icon pack", "", opts=listOf("Theme tiles" to "Theme tiles")),
         Row(listOf("Home icons","Long-press menu"), "toggle", "lpShortcuts", "Show app shortcuts", true),
         Row(listOf("Home icons","Long-press menu"), "toggle", "lpNotes", "Show notifications in menu", true),
         Row(listOf("Home icons","Long-press menu"), "toggle", "lpInfo", "Show App info", true),

@@ -336,7 +336,15 @@ object BoardArt {
     }
 
     /** Draw an app's tile (known glyph or quantised real icon) at a rect — used by the Index. */
+    private val packDst = RectF()
+
     fun drawApp(canvas: Canvas, label: String, pkg: String, icon: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
+        val packIcon = BoardIconPacks.iconFor(pkg)
+        if (packIcon != null) {
+            packDst.set(left, top, left + w, top + h)
+            canvas.drawBitmap(packIcon, null, packDst, TILE_PAINT)
+            return
+        }
         val g = knownGlyph(label)
         if (g != null) drawTile(canvas, g, left, top, w, h)
         else drawRealTile(canvas, pkg, icon, left, top, w, h)

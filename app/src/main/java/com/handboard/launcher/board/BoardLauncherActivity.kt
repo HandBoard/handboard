@@ -30,6 +30,8 @@ class BoardLauncherActivity : Activity() {
     private var recording = false                                     // the reload shows a tidy that already has its undo step
     private var barText = ""
     private var tidyAt = 0L                                           // uptime of the last tidy or undo step
+    private val iconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var iconGen = 0
     private val barLeaf = android.graphics.RectF()
     private val undoBar by lazy {
         BoardUndoBar(this).also {
@@ -211,6 +213,23 @@ class BoardLauncherActivity : Activity() {
         edit.apply()
     }
 
+    /** Loads the chosen pack's icons off the main thread; no pack or a gone pack gives theme tiles. */
+    private fun applyIconPack() {
+        val gen = ++iconGen
+        val ctx = applicationContext
+        val chosen = BoardIconPackChoice.saved(prefs.getString(BoardIconPackChoice.KEY, null))
+        val pkgs = allApps.map { it.pkg }.toList()
+        iconExecutor.execute {
+            val map = BoardIconPacks.load(ctx, chosen, pkgs)
+            runOnUiThread {
+                if (gen == iconGen && !isDestroyed) {
+                    BoardIconPacks.publish(map)
+                    view.invalidate()
+                }
+            }
+        }
+    }
+
     private fun loadApps() {
         syncPosture()
         val pm = packageManager
@@ -280,6 +299,7 @@ class BoardLauncherActivity : Activity() {
         folderCountsChanged(counts)
         if (tidied.isNotEmpty()) offerTidyUndo(tidied)
         else if (tidyOffer.any { (counts[it.first] ?: 1) != 1 }) { tidyOffer = emptyList(); undoBar.close() }
+        applyIconPack()
     }
 
     // ---- folder tidy: a folder left with one app becomes that app, with an Undo ----

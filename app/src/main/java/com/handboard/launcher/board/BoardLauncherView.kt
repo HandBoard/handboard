@@ -96,6 +96,8 @@ class BoardLauncherView(context: Context) : View(context) {
     private var tidyFolder: FolderItem? = null
     private var dockBgOn = true                // Show dock background (Settings, Dock)
     private var homeLocked = false             // Lock desktop (Settings, Home screen)
+    private var iconPackSaved = ""                // Icon pack (Settings, Icons)
+    var onIconPack: (() -> Unit)? = null          // called when the chosen pack changes
 
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
@@ -114,6 +116,8 @@ class BoardLauncherView(context: Context) : View(context) {
         dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
         dockBgOn = p.getBoolean("set:dockBgOn", true)
         homeLocked = p.getBoolean("set:lock", false)
+        val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
+        if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
     }
 
     /** A drag on a locked home changes nothing; a screen reader says why. */
