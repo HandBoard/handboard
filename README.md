@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.28.0 — Icon packs from your device** (icon packs from your device).
 - **v0.27.0 — Posture-specific home layouts: the small screen and the tablet keep their own home** (posture-specific home layouts: the small screen and the tablet keep their own home).
 - **v0.26.0 — Contextual undo toast** (contextual undo toast).
 - **v0.25.0 — Lock desktop setting stops drags from moving your tiles** (lock desktop setting stops drags from moving your tiles).
