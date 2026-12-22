@@ -365,32 +365,33 @@ class BoardLauncherView(context: Context) : View(context) {
     fun startFolderDrag(folder: FolderItem, app: BoardApp, x: Float, y: Float) {
         handler.removeCallbacks(pickup)
         pickedUp = true; dragItem = null; dragApp = app; dragFolder = folder; dragFromDock = false
-        dragX = x; dragY = y; dropTarget = null; pressed = null; tidyItem = null
+        dragX = x; dragY = y; pressed = null; tidyItem = null
+        startDragging()
         haptic()
         invalidate()
     }
 
     fun moveFolderDrag(x: Float, y: Float) {
-        val folder = dragFolder ?: return
+        if (dragFolder == null) return
         if (!BoardLock.follows(homeLocked)) return
-        dragX = x; dragY = y
-        dropTarget = hits.firstOrNull { it.item != null && it.item !== folder && it.rect.contains(x, y) }?.rect
-        invalidate()
+        dragTo(x, y)
     }
 
     /** Ends the carry. A drop on the dock or back on its own folder changes nothing. */
     fun endFolderDrag(x: Float, y: Float, dropped: Boolean) {
         val folder = dragFolder; val app = dragApp
-        pickedUp = false; dragItem = null; dragApp = null; dragFolder = null; dropTarget = null
+        val onto = dropItem; val gl = gapLeaf; val ga = gapAt
+        pickedUp = false; dragItem = null; dragApp = null; dragFolder = null
+        stopDragging()
         invalidate()
         if (!dropped || folder == null || app == null) return
         if (!BoardLock.follows(homeLocked)) { refuseDrag(); return }
         if (railRect.contains(x, y)) return
         val hit = hits.firstOrNull { it.rect.contains(x, y) }
-        if (hit != null && (hit.item == null || hit.item === folder)) return
-        val target = hit?.item
-        val at = if (target != null) items.indexOf(target) else endOfLeaf(x)
+        if (hit != null && (hit.item == null || onto == null && hit.item === folder)) return
+        val at = if (onto != null) items.indexOf(onto) else if (gl >= 0) leaves.take(gl).sumOf { it.size } + ga else endOfLeaf(x)
         onTakeOut(folder, app, at.coerceIn(0, items.size))
+        dropEmptyPages()
     }
 
     private fun currentLayout() = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
@@ -594,13 +595,102 @@ class BoardLauncherView(context: Context) : View(context) {
         if (on) { stroke.color = paper; stroke.strokeWidth = dp(2.5f); canvas.drawLine(l + s * .22f, t + s * .52f, l + s * .43f, t + s * .74f, stroke); canvas.drawLine(l + s * .43f, t + s * .74f, l + s * .8f, t + s * .27f, stroke) }
     }
 
+    // ---- dragging: the others make room, the edge turns the page, the tile glides into its place ----
+    private var gapLeaf = -1; private var gapAt = -1                      // where the tile would land now
+    private var wantLeaf = -1; private var wantAt = -1                    // where the finger rests; becomes the gap after a moment
+    private var dropItem: BoardItem? = null                              // the tile under the middle of the finger: a folder is made
+    private val spots = HashMap<String, FloatArray>()                    // where every tile is drawn now, while they move
+    private var gliding = false; private var glideAt = 0L; private var glideDt = 0f; private var stillMoving = false
+    private val openGap = Runnable { if (pickedUp && (gapLeaf != wantLeaf || gapAt != wantAt)) { gapLeaf = wantLeaf; gapAt = wantAt; tick(); glideOn() } }
+    private var edgeDir = 0
+    private var far = 0.0                                                // the furthest the finger has been from where it lifted the tile
+    private var ownLeaf = -1; private var ownAt = -1                      // the place it was lifted from
+    private var pagesBefore = -1                                         // leaves before this drag made a new page (-1: it made none)
+    private val edgeTurn: Runnable = object : Runnable {
+        override fun run() {
+            if (!pickedUp || edgeDir == 0) return
+            val last = leaves.drop(page * leavesPerPage).take(leavesPerPage)
+            // past the last page a new one is made, as long as this one is not empty itself
+            if (edgeDir > 0 && page == screens - 1 && last.any { l -> l.any { !lifted(it) } }) {
+                val full = leaves + List((leavesPerPage - leaves.size % leavesPerPage) % leavesPerPage + leavesPerPage) { emptyList<BoardItem>() }
+                if (pagesBefore < 0) pagesBefore = leaves.size
+                showLeaves(full)
+            }
+            val to = page + edgeDir
+            if (to in 0 until screens) {
+                // back on the page it came from, its own place is free again
+                val own = ownLeaf >= 0 && ownLeaf / leavesPerPage == to
+                gapLeaf = if (own) ownLeaf else -1; gapAt = if (own) ownAt else -1; wantLeaf = gapLeaf; wantAt = gapAt
+                dropItem = null; haptic(); startPage(to, edgeDir); dragTo(dragX, dragY); handler.postDelayed(this, BoardDragRules.EDGE_MS * 2) }
+        }
+    }
+    private fun tick() { if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+    /** The tiles that are under the finger and so not in the grid. */
+    private fun lifted(it: BoardItem) = pickedUp && (it === dragItem || isPicked(it) && dragItem?.let { d -> isPicked(d) } == true)
+    private fun glideOn() { if (reduceMotion) { invalidate(); return }; if (!gliding) { gliding = true; glideAt = System.nanoTime() }; postInvalidateOnAnimation() }
+
+    /** Where a tile is drawn while tiles move: a little closer to its place with every frame. */
+    private fun spot(item: BoardItem, tx: Float, ty: Float): FloatArray? {
+        if (!gliding) return null
+        val p = spots.getOrPut(tokenOf(item)) { floatArrayOf(tx, ty) }
+        p[0] = BoardDragRules.glide(p[0], tx, glideDt); p[1] = BoardDragRules.glide(p[1], ty, glideDt)
+        if (abs(p[0] - tx) > 0.6f || abs(p[1] - ty) > 0.6f) stillMoving = true else { p[0] = tx; p[1] = ty }
+        return p
+    }
+
+    /** The finger with the tile is at this place now. */
+    private fun dragTo(x: Float, y: Float) {
+        dragX = x; dragY = y
+        val a = currentLayout(); val overDock = railRect.contains(x, y)
+        val dir = if (overDock) 0 else if (x < dp(a.left) + dp(26)) -1 else if (x > width - dp(26)) 1 else 0
+        if (dir != edgeDir) { edgeDir = dir; handler.removeCallbacks(edgeTurn); if (dir != 0) handler.postDelayed(edgeTurn, BoardDragRules.EDGE_MS) }
+        val before = dropItem; dropItem = null
+        if (!overDock && dir == 0 && pageOff == 0f) {
+            val li = leafAt(x); val left = dp(a.leafXs.getOrElse(li - page * leavesPerPage) { a.leafXs.last() } + a.m); val top = dp(a.top)
+            val list = leaves.getOrNull(li).orEmpty().filter { !lifted(it) }
+            val aim = BoardDragRules.aim(x - left, y - top, dp(a.pitchX), dp(a.pitch), dp(a.t), dp(a.th), list.size, if (li == gapLeaf) gapAt else -1)
+            val onto = list.getOrNull(aim.onto)
+            if (onto != null && onto !== dragFolder) { dropItem = onto; handler.removeCallbacks(openGap); wantLeaf = gapLeaf; wantAt = gapAt }
+            else if (aim.insert >= 0 && (li != wantLeaf || aim.insert != wantAt)) {
+                wantLeaf = li; wantAt = aim.insert
+                handler.removeCallbacks(openGap); handler.postDelayed(openGap, BoardDragRules.WAIT_MS)
+            }
+        } else handler.removeCallbacks(openGap)
+        if (dropItem != null && dropItem !== before) tick()
+        invalidate()
+    }
+
+    /** A tile was lifted: its own place stays free until the finger goes somewhere else. */
+    private fun startDragging() {
+        spots.clear(); edgeDir = 0; dropItem = null; pagesBefore = -1
+        val li = leaves.indexOfFirst { l -> l.any { it === dragItem } }
+        gapLeaf = li; gapAt = if (li >= 0) leaves[li].takeWhile { it !== dragItem }.count { !lifted(it) } else -1
+        wantLeaf = gapLeaf; wantAt = gapAt; ownLeaf = gapLeaf; ownAt = gapAt
+        glideOn()
+    }
+    private fun stopDragging() { handler.removeCallbacks(openGap); handler.removeCallbacks(edgeTurn); edgeDir = 0; gapLeaf = -1; gapAt = -1; wantLeaf = -1; wantAt = -1; dropItem = null; glideOn() }
+
+    /** A page made during the drag goes again when nothing was put on it. */
+    private fun dropEmptyPages() {
+        val n = pagesBefore; pagesBefore = -1
+        if (n < 0 || leaves.size <= n) return
+        var keep = leaves.size
+        while (keep > n && leaves[keep - 1].isEmpty()) keep--
+        if (keep == leaves.size) return
+        val was = page; showLeaves(leaves.take(keep)); page = page.coerceIn(0, screens - 1)
+        if (page != was) { pageOff += (page - was) * pageWay(); release(0f) }
+        onLayoutChanged()
+    }
+
+    /** Lets the tile glide from the finger into its place. */
+    private fun landFrom(item: BoardItem, x: Float, y: Float) { val a = currentLayout(); spots[tokenOf(item)] = floatArrayOf(x - dp(a.t) / 2, y - dp(a.th) / 2) }
+
     private var downHit: Hit? = null
     private var moved = false
     private var pickedUp = false
     private var dragItem: BoardItem? = null
     private var dragApp: BoardApp? = null
     private var dragX = 0f; private var dragY = 0f
-    private var dropTarget: RectF? = null
     private val handler = Handler(Looper.getMainLooper())
     private val pickup = Runnable {
         val h = downHit
@@ -610,6 +700,7 @@ class BoardLauncherView(context: Context) : View(context) {
             pickedUp = true; dragItem = h.item; dragApp = h.app; tidyItem = null
             dragX = downX; dragY = downY   // a locked tile gets no move, so it is lifted where it was held
             dragFromDock = (h.item == null && h.app != null) // picked up from the rail/dock
+            if (!dragFromDock) startDragging()
             haptic()
             pressed = null; invalidate()
         } else if (h == null && !edit.isActive) {
@@ -646,7 +737,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (twoFingers(e)) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false
+                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false; far = 0.0
                 speedo?.recycle(); speedo = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
                 if (settling && abs(pageOff) > slop) {          // a moving page is caught where it is
                     settling = false; sideways = true; moved = true; grabbedAt = pageOff; downHit = null; pressed = null; invalidate()
@@ -660,10 +751,9 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (pickedUp) {
+                    far = maxOf(far, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()))
                     if (BoardLock.follows(homeLocked)) {
-                        dragX = e.x; dragY = e.y
-                        dropTarget = hits.firstOrNull { it.item != null && it.item !== dragItem && it.rect.contains(e.x, e.y) }?.rect
-                        invalidate()
+                        if (dragFromDock) { dragX = e.x; dragY = e.y; invalidate() } else dragTo(e.x, e.y)
                     }
                 } else {
                     speedo?.addMovement(e)
@@ -678,7 +768,7 @@ class BoardLauncherView(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(pickup)
                 if (pickedUp) {
-                    when (BoardLock.onRelease(homeLocked, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()), slop.toDouble())) {
+                    when (BoardLock.onRelease(homeLocked, maxOf(far, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble())), slop.toDouble())) {
                         // held in place -> context menu (apps) or open (folder)
                         BoardLock.Release.MENU -> if (edit.isActive) dragItem?.let { toggle(it) } else dragApp?.let { onAppLongPress(it, e.x, e.y) }
                             ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) }
@@ -715,10 +805,10 @@ class BoardLauncherView(context: Context) : View(context) {
                         else { lastTapAt = now; lastTapX = e.x; lastTapY = e.y }
                     }
                 }
-                pickedUp = false; dragItem = null; dragApp = null; dropTarget = null; pressed = null; moved = false; dragFromDock = false
+                if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; dragApp = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); pickedUp = false; dragItem = null; pressed = null; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; invalidate() }
         }
         return true
     }
@@ -735,12 +825,15 @@ class BoardLauncherView(context: Context) : View(context) {
         val dragged = dragItem ?: return
         if (edit.isActive) {
             if (!isPicked(dragged)) edit.select(tokenOf(dragged))
-            val over = hits.firstOrNull { it.item != null && !isPicked(it.item) && it.rect.contains(x, y) }?.item
-            moveSelection(if (over != null) leaves.indexOfFirst { l -> l.any { it === over } } else leafAt(x), over)
+            val free = leaves.getOrNull(gapLeaf).orEmpty().filter { !isPicked(it) }
+            val over = dropItem ?: free.getOrNull(gapAt)
+            val to = if (dropItem != null) leaves.indexOfFirst { l -> l.any { it === dropItem } } else if (gapLeaf >= 0) gapLeaf else leafAt(x)
+            landFrom(dragged, x, y); items.filter { isPicked(it) }.forEach { landFrom(it, x, y) }
+            moveSelection(to, over)
             return
         }
         onLayoutWillChange()
-        val target = hits.firstOrNull { it.item != null && it.item !== dragged && it.rect.contains(x, y) }?.item
+        val target = dropItem; val gl = gapLeaf; val ga = gapAt
         if (target is AppItem && dragged is AppItem) {
             val folder = onDropOnApp(target.app)
             if (folder != null) {
@@ -764,7 +857,9 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             else -> {
                 // reorder: insert near the target, else append on this page
+                landFrom(dragged, x, y)
                 if (home != null && target != null) home.add(home.indexOf(target), dragged)
+                else if (gl >= 0) { while (lists.size <= gl) lists.add(ArrayList()); lists[gl].add(ga.coerceIn(0, lists[gl].size), dragged) }
                 else { val li = leafAt(x); while (lists.size <= li) lists.add(ArrayList()); lists[li].add(dragged) }
             }
         }
@@ -800,6 +895,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val contentW = width - dp(a.left)
         if (tidySpring.running && tidySpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
         stepSettle()
+        if (gliding) { val t = System.nanoTime(); glideDt = ((t - glideAt) / 1e9f).coerceIn(0f, 0.05f); glideAt = t; stillMoving = false }
         val off = pageOff
         drawScreen(canvas, a, page, off, off == 0f)
         if (off > 0f && page > 0) drawScreen(canvas, a, page - 1, off - contentW, false)
@@ -809,6 +905,7 @@ class BoardLauncherView(context: Context) : View(context) {
         drawDots(canvas, a)
         if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
+        if (gliding) { if (stillMoving || pickedUp) postInvalidateOnAnimation() else { gliding = false; spots.clear() } }
         if (settling) postInvalidateOnAnimation()
         syncA11y()
     }
@@ -816,16 +913,19 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun drawScreen(canvas: Canvas, a: BoardEngine.Layout, screen: Int, dx: Float, record: Boolean) {
         a.leafXs.forEachIndexed { slot, leafX ->
             val li = screen * leavesPerPage + slot
-            if (li < leaves.size) drawLeaf(canvas, a, leafX, leaves[li], dx, record)
+            if (li < leaves.size) drawLeaf(canvas, a, leafX, leaves[li], dx, record, if (li == gapLeaf) gapAt else -1)
         }
     }
 
-    private fun drawLeaf(canvas: Canvas, a: BoardEngine.Layout, leafX: Double, page: List<BoardItem>, dx: Float, record: Boolean) {
+    private fun drawLeaf(canvas: Canvas, a: BoardEngine.Layout, leafX: Double, page: List<BoardItem>, dx: Float, record: Boolean, gap: Int) {
         val pitchX = a.pitchX.toDouble(); val pitch = a.pitch.toDouble()
-        page.forEachIndexed { i, item ->
-            if (pickedUp && (item === dragItem || isPicked(item) && dragItem?.let { isPicked(it) } == true)) return@forEachIndexed
-            val col = i % 4; val row = i / 4
-            val x = dp(leafX + a.m + col * pitchX) + dx; val y = dp(a.top + row * pitch)
+        var shown = 0
+        page.forEach { item ->
+            if (lifted(item)) return@forEach
+            val i = BoardDragRules.slot(shown++, gap); val col = i % 4; val row = i / 4
+            val placeX = dp(leafX + a.m + col * pitchX); val placeY = dp(a.top + row * pitch)
+            val now = spot(item, placeX, placeY)
+            val x = (now?.get(0) ?: placeX) + dx; val y = now?.get(1) ?: placeY
             val tw0 = dp(a.t); val th0 = dp(a.th)
             // a big icon fills its place in the grid but never runs into its neighbour or over its own name
             val names = a.label > 0 && showLabels
@@ -852,8 +952,9 @@ class BoardLauncherView(context: Context) : View(context) {
             if (settling) canvas.restore()
             val rect = RectF(x, y, x + tw0, minOf(y + th0 + dp(28), y + dp(pitch)))     // tile and label, never into the next row
             if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, txx, tyy, tw, th)
-            if (dropTarget != null && abs(dropTarget!!.left - rect.left) < 1f && abs(dropTarget!!.top - rect.top) < 1f) {
-                stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw0 + dp(2), y + th0 + dp(2), stroke)
+            if (item === dropItem) {                      // the folder that would be made
+                stroke.color = BoardTheme.rubric; stroke.strokeWidth = dp(3); val o = dp(5)
+                canvas.drawRoundRect(txx - o, tyy - o, txx + tw + o, tyy + th + o, dp(8), dp(8), stroke)
             }
             if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, maxOf(y + th0, tyy + th) + dp(7), dp(a.pitchX - 6))
             if (edit.isActive) drawPickMark(canvas, item, txx, tyy, tw, th)
