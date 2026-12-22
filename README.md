@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.40.0 — Glassphone theme: shining tiles, a deep blue glow and a frosted dock** (glassphone theme: shining tiles, a deep blue glow and a frosted dock).
 - **v0.39.0 — App drawer with category tabs and a menu for every app** (app drawer with category tabs and a menu for every app).
 - **v0.38.0 — Search finds apps, app shortcuts, settings and the web** (search finds apps, app shortcuts, settings and the web).
 - **v0.37.0 — Choose what each home gesture does** (choose what each home gesture does).
