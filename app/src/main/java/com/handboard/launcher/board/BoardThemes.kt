@@ -125,7 +125,18 @@ object BoardThemes {
         wallNight = arrayOf(rgb(0x18, 0x18, 0x18), rgb(0x24, 0x24, 0x24), rgb(0x34, 0x34, 0x34))
     )
 
-    val builtIn = listOf(MAC, MIDNIGHT, PAPER, TERMINAL, BLUEPRINT, SUNSET, GRAPE, MONO)
+    val TealDesk = Def(
+        "tealdesk", "Teal Desk",
+        paper = c(0xFFE0F2F1, 0xFF002B36), case = c(0xFFB2DFDB, 0xFF004D40), ink = c(0xFF004D40, 0xFFE0F2F1),
+        hi = c(0xFF80CBC4, 0xFF00796B), lo = c(0xFF4DB6AC, 0xFF00695C), halo = c(0xFFE0F2F1, 0xFF002B36),
+        rubric = c(0xFFD81B60, 0xFFFF8A80), field = c(0xFFFFFFFF, 0xFF003344), scrim = c(0xC8003344, 0xD0002B36),
+        railFill = 0xFFB2DFDB.toInt(), railHi = 0xFF80CBC4.toInt(), railLo = 0xFF4DB6AC.toInt(), railInk = 0xFF004D40.toInt(),
+        undoToastFill = 0xFFE0F2F1.toInt(), undoToastInk = 0xFF004D40.toInt(),
+        wallDay = arrayOf(rgb(0x00, 0x69, 0x5C), rgb(0x00, 0x89, 0x7B), rgb(0x00, 0xA5, 0x8F)),
+        wallNight = arrayOf(rgb(0x00, 0x2B, 0x36), rgb(0x00, 0x4D, 0x40), rgb(0x00, 0x69, 0x5C))
+    )
+
+    val builtIn = listOf(MAC, MIDNIGHT, PAPER, TERMINAL, BLUEPRINT, SUNSET, GRAPE, MONO, TealDesk)
     /** Every built-in theme. */
     val all: List<Def> get() = builtIn
     var active: Def = MAC
