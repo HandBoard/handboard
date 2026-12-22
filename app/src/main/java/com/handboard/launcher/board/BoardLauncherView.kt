@@ -56,7 +56,19 @@ class BoardLauncherView(context: Context) : View(context) {
     private val wallPaint = Paint().apply { isFilterBitmap = false }
 
     var items: List<BoardItem> = emptyList()
-        set(v) { field = v; leaves = v.chunked(20); if (page >= screens) page = 0; invalidate() }
+        set(v) {
+            field = v
+            // tiles that are still there keep their leaf (and empty leaves stay); a new set of tiles is cut from the start
+            val at = java.util.IdentityHashMap<BoardItem, Int>(); leaves.forEachIndexed { i, l -> l.forEach { at[it] = i } }
+            leaves = if (v.isNotEmpty() && v.all { it in at }) leaves.indices.map { i -> v.filter { at[it] == i } } else v.chunked(BoardPageLayout.LEAF_SIZE)
+            if (page >= screens) page = 0; invalidate()
+        }
+
+    /** Shows the home with these leaves (at most 20 tiles each; empty ones stay as empty pages). */
+    fun showLeaves(v: List<List<BoardItem>>) { leaves = BoardPageLayout.fit(v, BoardPageLayout.LEAF_SIZE); items = leaves.flatten() }
+
+    /** The leaves shown now, for saving. */
+    fun leafItems(): List<List<BoardItem>> = leaves
     var pins: List<BoardApp> = emptyList()
     var onAz: () -> Unit = {}
     var onAppLongPress: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
@@ -239,6 +251,7 @@ class BoardLauncherView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         BoardKitWallpaper.prepare(w, h)
+        measureLeaves()
         if (toast != null) placeUndoToast()
     }
 
@@ -372,7 +385,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val hit = hits.firstOrNull { it.rect.contains(x, y) }
         if (hit != null && (hit.item == null || hit.item === folder)) return
         val target = hit?.item
-        val at = if (target != null) items.indexOf(target) else minOf(items.size, (page * 2 + 2) * 20)
+        val at = if (target != null) items.indexOf(target) else endOfLeaf(x)
         onTakeOut(folder, app, at.coerceIn(0, items.size))
     }
 
@@ -478,8 +491,24 @@ class BoardLauncherView(context: Context) : View(context) {
     private var page = 0
     /** The page Home returns to (BoardPageManager keeps it; clamped to the pages that exist). */
     var defaultPage = 0
-    private val screens get() = maxOf(1, (leaves.size + 1) / 2)
-    /** How many pages (two leaves each) the home has now. */
+    /** How many leaves one page shows: one on a small screen, two on a wide one. (It was always 2: a phone never showed every second leaf.) */
+    var leavesPerPage = 1
+        private set
+    private val screens get() = maxOf(1, (leaves.size + leavesPerPage - 1) / leavesPerPage)
+    private fun measureLeaves() {
+        if (width == 0 || height == 0) return
+        val n = currentLayout().leafXs.size.coerceAtLeast(1)
+        if (n != leavesPerPage) { page = page * leavesPerPage / n; leavesPerPage = n; page = page.coerceIn(0, screens - 1); animPrev = -1 }
+    }
+    /** The leaf under [x] on the page shown. */
+    private fun leafAt(x: Float): Int {
+        val xs = currentLayout().leafXs
+        return page * leavesPerPage + xs.indexOfLast { dp(it) <= x }.coerceAtLeast(0)
+    }
+    /** Where a tile dropped on free space at [x] goes in the flat list: after the last tile of that leaf. */
+    private fun endOfLeaf(x: Float): Int = leaves.take(leafAt(x) + 1).sumOf { it.size }
+
+    /** How many pages the home has now. */
     val pageCount: Int get() = screens
 
     /** Jumps to the default page without the page-turn animation. */
@@ -606,23 +635,24 @@ class BoardLauncherView(context: Context) : View(context) {
                 return
             }
         }
-        val list = items.toMutableList()
-        list.remove(dragged)
+        val lists = leaves.map { it.toMutableList() }.toMutableList()
+        lists.forEach { l -> l.removeAll { it === dragged } }
+        val home = lists.firstOrNull { l -> l.any { it === target } }
         when {
             target is AppItem && dragged is AppItem -> {
                 val folder = FolderItem("Folder", mutableListOf(target.app, dragged.app))
-                list[list.indexOf(target)] = folder
+                if (home != null) home[home.indexOf(target)] = folder
             }
             target is FolderItem && dragged is AppItem && target.apps.size < 12 -> {
                 target.apps.add(dragged.app)
             }
             else -> {
                 // reorder: insert near the target, else append on this page
-                val idx = if (target != null) list.indexOf(target) else minOf(list.size, (page * 2 + 2) * 20)
-                list.add(idx.coerceIn(0, list.size), dragged)
+                if (home != null && target != null) home.add(home.indexOf(target), dragged)
+                else { val li = leafAt(x); while (lists.size <= li) lists.add(ArrayList()); lists[li].add(dragged) }
             }
         }
-        items = list
+        showLeaves(lists)
         onLayoutChanged()
     }
 
@@ -637,7 +667,7 @@ class BoardLauncherView(context: Context) : View(context) {
         override fun run() { if (clockOnScreen()) invalidate(); postDelayed(this, 1000) }
     }
     private fun clockOnScreen(): Boolean {
-        val onPage = (page * 2 until page * 2 + 2).any { li ->
+        val onPage = (page * leavesPerPage until (page + 1) * leavesPerPage).any { li ->
             li < leaves.size && leaves[li].any { it is AppItem && BoardArt.isLive(BoardArt.knownGlyph(it.app.label) ?: "") }
         }
         return onPage || pins.any { BoardArt.isLive(BoardArt.knownGlyph(it.label) ?: "") }
@@ -651,6 +681,7 @@ class BoardLauncherView(context: Context) : View(context) {
         canvas.drawBitmap(BoardWallpaper.bitmap(width, height), 0f, 0f, wallPaint)
         if (dimAlpha > 0) { fill.shader = null; fill.color = Color.argb(dimAlpha, 0, 0, 0); canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill) }
         val a = currentLayout()
+        if (a.leafXs.size.coerceAtLeast(1) != leavesPerPage) measureLeaves()
 
         val contentW = width - dp(a.left)
         if (tidySpring.running && tidySpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
@@ -678,7 +709,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
     private fun drawScreen(canvas: Canvas, a: BoardEngine.Layout, screen: Int, dx: Float, record: Boolean) {
         a.leafXs.forEachIndexed { slot, leafX ->
-            val li = screen * 2 + slot
+            val li = screen * leavesPerPage + slot
             if (li < leaves.size) drawLeaf(canvas, a, leafX, leaves[li], dx, record)
         }
     }

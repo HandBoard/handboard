@@ -46,6 +46,7 @@ class BoardLauncherActivity : Activity() {
     private val appWidgetHost by lazy { android.appwidget.AppWidgetHost(this, 0x4254) }
     private var pendingWidgetId = -1
     private val pages = BoardPageManager()
+    private lateinit var pagesWindow: BoardPagesWindow
     private var shownDefault = false                                  // the first load opens on the default page
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,6 +92,8 @@ class BoardLauncherActivity : Activity() {
         settings.getBadgesOn = { prefs.getBoolean("badges", true) }
         settings.setBadgesOn = { on -> prefs.edit().putBoolean("badges", on).apply(); view.badgesEnabled = on; view.invalidate() }
         settings.hiddenCount = { hiddenApps.size }
+        pagesWindow = BoardPagesWindow(this, root)
+        settings.onPages = { pagesWindow.open(pageOwner) }
         settings.onHiddenApps = { index.show(hiddenApps, "Hidden Apps") { app -> setHidden(app.pkg, false); loadApps() } }
         BoardNotifications.onChange = { runOnUiThread { view.invalidate() } }
 
@@ -193,8 +196,6 @@ class BoardLauncherActivity : Activity() {
     }.getOrDefault(0L)
 
     private fun syncPosture() {
-        val palette = BoardStyleKits.forTheme(BoardThemes.active.id).palette(false)
-        if (palette == null || contrastRatio(palette.paper, palette.ink) < 4.5) return
         val posture = BoardPostureState.postureFor(resources.configuration.smallestScreenWidthDp, false)
         val saved = BoardPostureState.PostureType.values().associate { BoardPostureState.keyFor(it) to prefs.getString(BoardPostureState.keyFor(it), null) }
         val last = BoardPostureState.parsePosture(prefs.getString(BoardPostureState.LAST_KEY, null))
@@ -209,7 +210,12 @@ class BoardLauncherActivity : Activity() {
             val result = BoardPostureState.switchTo(saved, last, posture, live)
             for ((key, text) in result.writes) edit.putString(key, text)
             edit.putString("order", result.live.order.joinToString(","))
-            edit.putString("folders", result.live.folders.map { (name, pkgs) -> org.json.JSONObject().put("name", name).put("pkgs", org.json.JSONArray(pkgs)).toString() }.joinToString(","))
+            val folders = org.json.JSONArray()          // one JSON array: joined objects without brackets were unreadable, which lost every folder
+            for ((name, pkgs) in result.live.folders) folders.put(org.json.JSONObject().put("name", name).put("pkgs", org.json.JSONArray(pkgs)))
+            edit.putString("folders", folders.toString())
+            // the pages belong to the posture too
+            edit.putString(BoardPageLayout.SAVED_KEY + "_" + last.name, prefs.getString(BoardPageLayout.SAVED_KEY, ""))
+            edit.putString(BoardPageLayout.SAVED_KEY, prefs.getString(BoardPageLayout.SAVED_KEY + "_" + posture.name, prefs.getString(BoardPageLayout.SAVED_KEY, "")))
             edit.putString(BoardPostureState.LAST_KEY, posture.name)
             BoardFolders.clearTidyStack()
             view.announceForAccessibility("Layout restored for " + BoardPostureState.label(posture))
@@ -295,7 +301,9 @@ class BoardLauncherActivity : Activity() {
         val ordered = ArrayList<BoardItem>()
         for (t in order) byToken[t]?.let { if (!ordered.contains(it)) ordered.add(it) }
         items.forEach { if (!ordered.contains(it)) ordered.add(it) }
-        view.items = ordered
+        val unplaced = ordered.toMutableList()
+        view.showLeaves(BoardPageLayout.pagesFromSaved(prefs.getString(BoardPageLayout.SAVED_KEY, null), ordered.map { tokenOf(it) }, BoardPageLayout.LEAF_SIZE)
+            .map { leaf -> leaf.mapNotNull { t -> unplaced.firstOrNull { tokenOf(it) == t }?.also { hit -> unplaced.removeAll { it === hit } } } })
         syncPages()
         view.showLabels = prefs.getBoolean("labels", true)
         view.badgesEnabled = prefs.getBoolean("badges", true)
@@ -600,6 +608,7 @@ class BoardLauncherActivity : Activity() {
     private fun snapshotLayout(): String = org.json.JSONObject()
         .put("folders", prefs.getString("folders", ""))
         .put("order", prefs.getString("order", ""))
+        .put("pages", prefs.getString(BoardPageLayout.SAVED_KEY, ""))
         .put("pins", prefs.getString("pins", "")).toString()
 
     private fun showUndo() {
@@ -623,7 +632,8 @@ class BoardLauncherActivity : Activity() {
                 undoSnapshot?.let { s ->
                     runCatching {
                         val o = org.json.JSONObject(s)
-                        prefs.edit().putString("folders", o.optString("folders")).putString("order", o.optString("order")).putString("pins", o.optString("pins")).apply()
+                        prefs.edit().putString("folders", o.optString("folders")).putString("order", o.optString("order")).putString("pins", o.optString("pins"))
+                            .putString(BoardPageLayout.SAVED_KEY, o.optString("pages")).apply()
                         closeUndo()      // the undo steps belong to the layout that was just replaced
                         loadApps()
                     }
@@ -666,7 +676,7 @@ class BoardLauncherActivity : Activity() {
     private fun tokenOf(it: BoardItem) = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name }
 
     private fun resetHome() {
-        prefs.edit().remove("folders").remove("order").apply()
+        prefs.edit().remove("folders").remove("order").remove(BoardPageLayout.SAVED_KEY).apply()
         closeUndo()
         loadApps()
         android.widget.Toast.makeText(this, "Home layout reset", android.widget.Toast.LENGTH_SHORT).show()
@@ -679,6 +689,7 @@ class BoardLauncherActivity : Activity() {
         o.put("pins", prefs.getString("pins", ""))
         o.put("folders", prefs.getString("folders", ""))
         o.put("order", prefs.getString("order", ""))
+        o.put("pages", prefs.getString(BoardPageLayout.SAVED_KEY, ""))
         o.put("night", prefs.getString("night", "system"))
         o.put("labels", prefs.getBoolean("labels", true))
         runCatching { backupFile().writeText(o.toString()) }
@@ -695,6 +706,7 @@ class BoardLauncherActivity : Activity() {
                 .putString("pins", o.optString("pins"))
                 .putString("folders", o.optString("folders"))
                 .putString("order", o.optString("order"))
+                .putString(BoardPageLayout.SAVED_KEY, o.optString("pages"))
                 .putString("night", o.optString("night", "system"))
                 .putBoolean("labels", o.optBoolean("labels", true))
                 .apply()
@@ -711,6 +723,7 @@ class BoardLauncherActivity : Activity() {
         prefs.edit()
             .putString("folders", arr.toString())
             .putString("order", view.items.joinToString(",") { tokenOf(it) })
+            .putString(BoardPageLayout.SAVED_KEY, savedPages())
             .apply()
         val counts = HashMap<String, Int>()
         view.items.filterIsInstance<FolderItem>().forEach { countFolder(counts, it.name, it.apps.size) }
@@ -730,8 +743,37 @@ class BoardLauncherActivity : Activity() {
         return chosen.values.toList()
     }
 
+    private fun savedPages(): String = BoardPageLayout.encode(view.leafItems().map { leaf -> leaf.map { tokenOf(it) } })
+
+    /** The Pages window works on whole pages: one leaf each on a small screen, two on a wide one. */
+    private val pageOwner = object : BoardPagesWindow.Owner {
+        private var deletedAt = -1; private var defaultBefore = 0
+        private fun groups() = BoardPageLayout.grouped(view.leafItems().map { leaf -> leaf.map { tokenOf(it) } }, view.leavesPerPage)
+        private fun save(g: List<List<List<String>>>, default: Int) {
+            val leaves = g.flatten()
+            prefs.edit().putString("order", leaves.flatten().joinToString(",")).putString(BoardPageLayout.SAVED_KEY, BoardPageLayout.encode(leaves))
+                .putInt(BoardPageManager.DEFAULT_KEY, BoardPageLayout.clampDefault(default, g.size)).apply()
+            loadApps()
+        }
+        override fun pages() = groups().let { g -> g.mapIndexed { i, p -> BoardPagesWindow.Page(p.sumOf { it.size }, i == pages.defaultPage, BoardPageLayout.canDelete(g.map { it.flatten() }, i)) } }
+        override fun addPage() { val g = groups(); save(g + listOf(List(view.leavesPerPage) { emptyList<String>() }), pages.defaultPage) }
+        override fun move(from: Int, to: Int) = save(BoardPageLayout.swap(groups(), from, to), BoardPageLayout.defaultAfterMove(pages.defaultPage, from, to))
+        override fun setDefault(index: Int) = save(groups(), index)
+        override fun delete(index: Int) {
+            val g = groups(); if (!BoardPageLayout.canDelete(g.map { it.flatten() }, index)) return
+            deletedAt = index; defaultBefore = pages.defaultPage
+            save(g.filterIndexed { i, _ -> i != index }, BoardPageLayout.defaultAfterDelete(defaultBefore, index))
+        }
+        override fun undoDelete() {
+            if (deletedAt < 0) return
+            val g = groups().toMutableList(); g.add(deletedAt.coerceIn(0, g.size), List(view.leavesPerPage) { emptyList() }); deletedAt = -1
+            save(g, defaultBefore)
+        }
+    }
+
     /** Keeps the page manager in step with the pages the layout makes; Home goes to its default page. */
     private fun syncPages() {
+        if (view.width == 0) { view.post { syncPages() }; return }        // how many leaves a page shows is known after the first layout
         pages.syncCount(view.pageCount)
         pages.setDefaultPage(BoardPageManager.loadDefault(prefs))
         view.defaultPage = pages.defaultPage
@@ -740,16 +782,17 @@ class BoardLauncherActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home pressed while the home is already in front with nothing open: turn to the default page
-        if (intent.hasCategory(Intent.CATEGORY_HOME) && !(menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen)) {
-            view.goToDefaultPage()
-        }
+        if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
+        // Home pressed: close whatever is open; with nothing open, turn to the default page
+        val open = pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
+        if (open) { pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
     }
 
     @Deprecated("home stays put")
     override fun onBackPressed() {
         when {
             menu.isOpen -> menu.hide()
+            pagesWindow.isOpen -> pagesWindow.hide()
             settings.isOpen -> settings.hide()
             folder.isOpen -> folder.hide()
             margin.isOpen -> margin.hide()
