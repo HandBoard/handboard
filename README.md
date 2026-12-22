@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.31.0 — Pinstripe Theme: Glossy Pinstriped Desktop Style Kit** (pinstripe Theme: Glossy Pinstriped Desktop Style Kit).
 - **v0.30.0 — Teal Desk Theme: A 3D-Bevel Desktop Style Kit** (teal Desk Theme: A 3D-Bevel Desktop Style Kit).
 - **v0.29.0 — Greybox theme: style kit data, palette and registration** (greybox theme: style kit data, palette and registration).
 - **v0.28.0 — Icon packs from your device** (icon packs from your device).
