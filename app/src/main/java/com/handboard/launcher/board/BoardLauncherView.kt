@@ -747,7 +747,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 canvas.restore()
             } else drawItemTile(canvas, item, txx, tyy, tw, th)
             if (settling) canvas.restore()
-            val rect = RectF(x, y, x + tw0, y + th0 + dp(28))
+            val rect = RectF(x, y, x + tw0, minOf(y + th0 + dp(28), y + dp(pitch)))     // tile and label, never into the next row
             if (pressed != null && abs(pressed!!.left - rect.left) < 1f && abs(pressed!!.top - rect.top) < 1f) invertTile(canvas, txx, tyy, tw, th)
             if (dropTarget != null && abs(dropTarget!!.left - rect.left) < 1f && abs(dropTarget!!.top - rect.top) < 1f) {
                 stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw0 + dp(2), y + th0 + dp(2), stroke)
@@ -874,7 +874,10 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun dockTile(a: BoardEngine.Layout): Float {
         val count = pins.size + 1 // + A-Z
         val barMax = a.usable.toFloat() - 2 * 24f
-        return (((barMax - (count - 1) * 16f - 20f) / count) * dockScale).coerceIn(32f, (barMax / count).coerceAtMost(80f))
+        val fit = (barMax - (count - 1) * 16f - 20f) / count
+        val clear = a.H - a.underShelf - 28f - (a.top + a.leafH)       // room for the dock below the last row of tiles
+        // the size setting scales what is shown at 100 percent (it was applied before the 80 dp limit, so wide screens never changed)
+        return (fit.coerceAtMost(80f) * dockScale).coerceIn(32f, minOf(barMax / count, maxOf(80f, minOf(104f, clear))))
     }
 
     /** The dock as a horizontal bar near the bottom — used on tall screens (phones, folded/portrait). */

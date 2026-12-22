@@ -40,7 +40,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     fun show(apps: List<BoardApp>, title: String = "All Apps", onTap: (BoardApp) -> Unit = { it.launch(null) }) {
         if (overlay != null) return
         this.title = title; this.tapAction = onTap
-        all = apps.sortedBy { it.label.lowercase() }
+        all = apps                                   // already in the order chosen in Settings, App drawer, Sort apps by
 
         val scrim = FrameLayout(act)
         scrim.setBackgroundColor(BoardTheme.scrim)
