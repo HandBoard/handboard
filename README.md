@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.35.3 — Drawer order, dock size, sideways tiles and the rename window work** (the app drawer follows your sort order, dock icon size works on tablets, tiles no longer overlap when a phone is turned sideways, and the rename window stays above the keyboard with easy-to-tap buttons).
 - **v0.35.2 — Long-press menu rows fit on the screen** (long-press menu rows fit on the screen).
 - **v0.35.1 — Fix: Every clickable element has a label a screen reader can speak** (fix: Every clickable element has a label a screen reader can speak).
 - **v0.35.0 — Pages window: see, add, remove, reorder home pages and pick the default** (pages window: see, add, remove, reorder home pages and pick the default).
