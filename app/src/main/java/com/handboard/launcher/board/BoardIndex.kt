@@ -82,8 +82,11 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private fun listTop() = !onList || (list?.scrollY ?: 0) == 0
         private fun down(e: MotionEvent) {
             speedo?.recycle(); speedo = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
-            x0 = e.x; y0 = e.y; from = at; mine = settling
-            settling = false
+            x0 = e.x; y0 = e.y
+            // a drawer that is still on its way is caught; one that is as good as there takes the touch as if it were
+            mine = settling && !(settleTo == 1f && at > 0.96f)
+            if (settling && !mine) place(1f)
+            settling = false; from = at
             val at = IntArray(2); list?.getLocationInWindow(at); val me = IntArray(2); getLocationInWindow(me)
             onList = e.y >= at[1] - me[1]
         }

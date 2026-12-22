@@ -136,6 +136,7 @@ class BoardLauncherActivity : Activity() {
         }
         view.onAz = { index.show(allApps) }
         view.onGesture = { g -> runGesture(g) }
+        view.onGridChanged = { placeItems(view.leafItems().flatten()); syncPages() }
         view.onDrawerStart = {
             val g = BoardGestureActions.Gesture.SWIPE_UP
             (BoardGestureActions.parse(prefs.getString(g.prefKey, null), g) == BoardGestureActions.Action.DRAWER).also { if (it) index.pullStart(allApps) }
@@ -344,9 +345,8 @@ class BoardLauncherActivity : Activity() {
         val ordered = ArrayList<BoardItem>()
         for (t in order) byToken[t]?.let { if (!ordered.contains(it)) ordered.add(it) }
         items.forEach { if (!ordered.contains(it)) ordered.add(it) }
-        val unplaced = ordered.toMutableList()
-        view.showLeaves(BoardPageLayout.pagesFromSaved(prefs.getString(BoardPageLayout.SAVED_KEY, null), ordered.map { tokenOf(it) }, BoardPageLayout.LEAF_SIZE)
-            .map { leaf -> leaf.mapNotNull { t -> unplaced.firstOrNull { tokenOf(it) == t }?.also { hit -> unplaced.removeAll { it === hit } } } })
+        view.applyPrefs()                                // the size of the grid is needed to cut the pages
+        placeItems(ordered)
         syncPages()
         view.showLabels = prefs.getBoolean("labels", true)
         view.badgesEnabled = prefs.getBoolean("badges", true)
@@ -356,6 +356,13 @@ class BoardLauncherActivity : Activity() {
         if (tidied.isNotEmpty()) offerTidyUndo(tidied)
         else if (tidyOffer.any { (counts[it.first] ?: 1) != 1 }) { tidyOffer = emptyList(); undoBar.close() }
         applyIconPack()
+    }
+
+    /** Puts the tiles on their saved pages, cut for the chosen number of rows and columns. The saved pages stay, so a bigger grid brings them back. */
+    private fun placeItems(all: List<BoardItem>) {
+        val unplaced = all.toMutableList()
+        view.showLeaves(BoardPageLayout.pagesFromSaved(prefs.getString(BoardPageLayout.SAVED_KEY, null), all.map { tokenOf(it) }, view.leafSize)
+            .map { leaf -> leaf.mapNotNull { t -> unplaced.firstOrNull { tokenOf(it) == t }?.also { hit -> unplaced.removeAll { it === hit } } } })
     }
 
     // ---- folder tidy: a folder left with one app becomes that app, with an Undo ----

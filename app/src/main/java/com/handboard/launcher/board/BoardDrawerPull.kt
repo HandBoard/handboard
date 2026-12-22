@@ -8,13 +8,13 @@ object BoardDrawerPull {
     fun progress(from: Float, up: Float, way: Float): Float = if (way <= 0f) from.coerceIn(0f, 1f) else (from + up / way).coerceIn(0f, 1f)
 
     /**
-     * Open or closed when the finger lifts. A flick of at least [flick] px per second decides by its direction; otherwise the drawer goes on
-     * when it was moved a quarter of the way from where it was.
+     * Open or closed when the finger lifts. A flick of at least [flick] px per second decides by its direction; otherwise a short
+     * way is enough: about a thumb's width up opens it, a quarter of the way down closes it.
      */
     fun settle(progress: Float, upSpeed: Float, flick: Float, wasOpen: Boolean): Boolean = when {
         abs(upSpeed) >= flick -> upSpeed > 0
         wasOpen -> progress > 0.75f
-        else -> progress >= 0.25f
+        else -> progress >= 0.1f
     }
 
     /** The darkness behind the drawer, up to [full]. */

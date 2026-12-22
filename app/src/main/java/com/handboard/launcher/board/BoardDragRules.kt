@@ -2,9 +2,8 @@ package com.handboard.launcher.board
 
 import kotlin.math.exp
 
-/** Where a dragged tile would land and how the others make room. Pure rules, no Android imports. A leaf is 4 columns wide. */
+/** Where a dragged tile would land and how the others make room. Pure rules, no Android imports. */
 object BoardDragRules {
-    const val COLS = 4
     /** The finger rests this long beside a tile before the others move aside, so a tile can still be reached to make a folder. */
     const val WAIT_MS = 170L
     /** At the edge of the screen the page turns after this time. */
@@ -20,9 +19,9 @@ object BoardDragRules {
      * [x], [y] are measured from the first tile of the leaf in the unit of the pitches; a tile fills [tileX] by [tileY] of its cell.
      * [count] tiles are in the leaf without the dragged one, and the gap is at [gap] now.
      */
-    fun aim(x: Float, y: Float, pitchX: Float, pitch: Float, tileX: Float, tileY: Float, count: Int, gap: Int): Aim {
-        val col = Math.floor((x / pitchX).toDouble()).toInt().coerceIn(0, COLS - 1); val row = Math.floor((y / pitch).toDouble()).toInt().coerceAtLeast(0)
-        val at = row * COLS + col
+    fun aim(x: Float, y: Float, pitchX: Float, pitch: Float, tileX: Float, tileY: Float, count: Int, gap: Int, cols: Int = BoardGridSize.COLS): Aim {
+        val col = Math.floor((x / pitchX).toDouble()).toInt().coerceIn(0, cols - 1); val row = Math.floor((y / pitch).toDouble()).toInt().coerceAtLeast(0)
+        val at = row * cols + col
         if (at == gap) return Aim(-1, gap)
         val index = if (gap in 0 until at) at - 1 else at
         if (index >= count) return Aim(-1, count)

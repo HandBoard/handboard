@@ -60,12 +60,12 @@ class BoardLauncherView(context: Context) : View(context) {
             field = v
             // tiles that are still there keep their leaf (and empty leaves stay); a new set of tiles is cut from the start
             val at = java.util.IdentityHashMap<BoardItem, Int>(); leaves.forEachIndexed { i, l -> l.forEach { at[it] = i } }
-            leaves = if (v.isNotEmpty() && v.all { it in at }) leaves.indices.map { i -> v.filter { at[it] == i } } else v.chunked(BoardPageLayout.LEAF_SIZE)
+            leaves = if (v.isNotEmpty() && v.all { it in at }) leaves.indices.map { i -> v.filter { at[it] == i } } else v.chunked(leafSize)
             if (page >= screens) page = 0; invalidate()
         }
 
     /** Shows the home with these leaves (at most 20 tiles each; empty ones stay as empty pages). */
-    fun showLeaves(v: List<List<BoardItem>>) { leaves = BoardPageLayout.fit(v, BoardPageLayout.LEAF_SIZE); items = leaves.flatten() }
+    fun showLeaves(v: List<List<BoardItem>>) { leaves = BoardPageLayout.fit(v, leafSize); items = leaves.flatten() }
 
     /** The leaves shown now, for saving. */
     fun leafItems(): List<List<BoardItem>> = leaves
@@ -136,6 +136,7 @@ class BoardLauncherView(context: Context) : View(context) {
         dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
         dockBgOn = p.getBoolean("set:dockBgOn", true)
         homeLocked = p.getBoolean("set:lock", false)
+        readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
         val kit = BoardStyleKits.forTheme(BoardThemes.active.name)
@@ -400,7 +401,18 @@ class BoardLauncherView(context: Context) : View(context) {
         dropEmptyPages()
     }
 
-    private fun currentLayout() = BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp)
+    private var gridRows = BoardGridSize.ROWS; private var gridCols = BoardGridSize.COLS      // Settings, Home screen, Desktop grid
+    /** Tiles on one leaf. */
+    val leafSize get() = BoardGridSize.capacity(gridRows, gridCols)
+    /** Asks for the saved pages again, cut for the new number of rows and columns. */
+    var onGridChanged: () -> Unit = {}
+    private fun readGrid(p: android.content.SharedPreferences) {
+        val r = BoardGridSize.rows(p.getInt("set:gridRows", BoardGridSize.ROWS)); val c = BoardGridSize.cols(p.getInt("set:gridCols", BoardGridSize.COLS))
+        if (r == gridRows && c == gridCols) return
+        spots.clear(); hits.forEach { h -> h.item?.let { spots[tokenOf(it)] = floatArrayOf(h.rect.left, h.rect.top) } }      // tiles glide to their new places
+        gridRows = r; gridCols = c; glideOn(); onGridChanged()
+    }
+    private fun currentLayout() = BoardGridSize.fit(BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp), gridRows, gridCols)
 
     /** Distance in px from the bottom edge up to the top of the dock (or of the system bar, with a side rail). */
     fun dockGap(): Int {
@@ -572,12 +584,12 @@ class BoardLauncherView(context: Context) : View(context) {
     /** Takes the selection to the page shown (its first leaf with room, else the last one). */
     fun moveSelectionHere() {
         val first = page * leavesPerPage; val n = edit.selected.size
-        val li = (first until first + leavesPerPage).firstOrNull { (leaves.getOrNull(it)?.count { t -> !isPicked(t) } ?: 0) + n <= BoardPageLayout.LEAF_SIZE } ?: (first + leavesPerPage - 1)
+        val li = (first until first + leavesPerPage).firstOrNull { (leaves.getOrNull(it)?.count { t -> !isPicked(t) } ?: 0) + n <= leafSize } ?: (first + leavesPerPage - 1)
         moveSelection(li, null)
     }
     private fun moveSelection(leaf: Int, before: BoardItem?) {
         onLayoutWillChange()
-        showLeaves(BoardEditMode.moveGroup(leaves, leaf, before) { isPicked(it) })
+        showLeaves(BoardEditMode.moveGroup(leaves, leaf, before, leafSize) { isPicked(it) })
         onLayoutChanged()
     }
 
@@ -654,7 +666,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (!overDock && dir == 0 && pageOff == 0f) {
             val li = leafAt(x); val left = dp(a.leafXs.getOrElse(li - page * leavesPerPage) { a.leafXs.last() } + a.m); val top = dp(a.top)
             val list = leaves.getOrNull(li).orEmpty().filter { !lifted(it) }
-            val aim = BoardDragRules.aim(x - left, y - top, dp(a.pitchX), dp(a.pitch), dp(a.t), dp(a.th), list.size, if (li == gapLeaf) gapAt else -1)
+            val aim = BoardDragRules.aim(x - left, y - top, dp(a.pitchX), dp(a.pitch), dp(a.t), dp(a.th), list.size, if (li == gapLeaf) gapAt else -1, gridCols)
             val onto = list.getOrNull(aim.onto)
             if (onto != null && onto !== dragFolder) { dropItem = onto; handler.removeCallbacks(openGap); wantLeaf = gapLeaf; wantAt = gapAt }
             else if (aim.insert >= 0 && (li != wantLeaf || aim.insert != wantAt)) {
@@ -931,7 +943,7 @@ class BoardLauncherView(context: Context) : View(context) {
         var shown = 0
         page.forEach { item ->
             if (lifted(item)) return@forEach
-            val i = BoardDragRules.slot(shown++, gap); val col = i % 4; val row = i / 4
+            val i = BoardDragRules.slot(shown++, gap); val col = i % gridCols; val row = i / gridCols
             val placeX = dp(leafX + a.m + col * pitchX); val placeY = dp(a.top + row * pitch)
             val now = spot(item, placeX, placeY)
             val x = (now?.get(0) ?: placeX) + dx; val y = now?.get(1) ?: placeY

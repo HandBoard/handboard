@@ -13,8 +13,8 @@ object BoardSettingsSpec {
     val ROWS: List<Row> = listOf(
         Row(listOf("Home screen",""), "action", BoardPageLayout.ROW_KEY, BoardPageLayout.ROW_TITLE, null),
         Row(listOf("Home screen",""), "action", "editHome", "Arrange several apps at once", null),
-        Row(listOf("Home screen","Desktop grid","Grid"), "stepper", "gridRows", "Rows", 5, min=3, max=12),
-        Row(listOf("Home screen","Desktop grid","Grid"), "stepper", "gridCols", "Columns", 4, min=3, max=12),
+        Row(listOf("Home screen","Desktop grid","Grid"), "stepper", "gridRows", "Rows", 5, min=3, max=7),
+        Row(listOf("Home screen","Desktop grid","Grid"), "stepper", "gridCols", "Columns", 4, min=3, max=6),
         Row(listOf("Home screen","Desktop grid","Grid"), "select", "subgrid", "Subgrid positioning", "Off", opts=listOf("Off" to "Off","2 by 2" to "2 by 2","3 by 3" to "3 by 3","4 by 4" to "4 by 4")),
         Row(listOf("Home screen","Layout"), "select", "padW", "Width padding", "Medium", opts=listOf("None" to "None","Small" to "Small","Medium" to "Medium","Large" to "Large","Extra large" to "Extra large")),
         Row(listOf("Home screen","Layout"), "select", "padH", "Height padding", "Medium", opts=listOf("None" to "None","Small" to "Small","Medium" to "Medium","Large" to "Large","Extra large" to "Extra large")),

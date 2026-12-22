@@ -17,10 +17,10 @@ class BoardDrawerPullTest {
     }
 
     @Test
-    fun aFlickOrAQuarterOfTheWayDecides() {
+    fun aFlickOrAShortWayDecides() {
         fun open(p: Float, v: Float, was: Boolean) = BoardDrawerPull.settle(p, v, 800f, was)
         assertTrue(open(0.05f, 1500f, false)); assertFalse(open(0.9f, -1500f, true))
-        assertTrue(open(0.3f, 0f, false)); assertFalse(open(0.2f, 100f, false))
+        assertTrue(open(0.15f, 0f, false)); assertFalse(open(0.05f, 100f, false))
         assertFalse(open(0.7f, 0f, true)); assertTrue(open(0.8f, -100f, true))
     }
 

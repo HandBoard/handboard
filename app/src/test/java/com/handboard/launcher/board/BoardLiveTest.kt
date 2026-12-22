@@ -20,7 +20,7 @@ class BoardLiveTest {
     fun everyKeyIsARowAndTheRestIsHidden() {
         val rows = BoardSettingsSpec.ROWS.mapNotNull { it.key }.toSet()
         for (key in BoardLive.KEYS) assertTrue("no row for $key", key in rows)
-        assertFalse(BoardLive.shown("toggle", "gridRows", false))
+        assertFalse(BoardLive.shown("select", "subgrid", false))
         assertFalse(BoardLive.shown("action", null, false))
         assertTrue(BoardLive.shown("slider", "homeIconSize", false))
     }

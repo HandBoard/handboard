@@ -456,6 +456,13 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         if (reduceMotion()) o.alpha = if (on) PEEK_ALPHA else 1f else o.animate().alpha(if (on) PEEK_ALPHA else 1f).setDuration(if (on) 140 else 220).start()
     }
 
+    private val endGlimpse = Runnable { peek(false) }
+    /** A tap on - or + shows the home for a moment, then Settings comes back. */
+    private fun glimpse(r: BoardSettingsSpec.Row) {
+        val o = overlay ?: return
+        if (r.key !in BoardLive.PEEK) return
+        peek(true); o.removeCallbacks(endGlimpse); o.postDelayed(endGlimpse, 1100)
+    }
     private fun stepperRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase(); var v = readInt(r).coerceIn(r.min, r.max)
         row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -464,8 +471,8 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val plus = stepBtn("+").apply { contentDescription = "Increase ${r.label}" }
         fun ann() { valTv.contentDescription = "${r.label}, $v" }
         ann()
-        minus.setOnClickListener { if (v > r.min) { v--; valTv.text = "$v"; ann(); writeInt(r, v) } }
-        plus.setOnClickListener { if (v < r.max) { v++; valTv.text = "$v"; ann(); writeInt(r, v) } }
+        minus.setOnClickListener { if (v > r.min) { v--; valTv.text = "$v"; ann(); writeInt(r, v); glimpse(r) } }
+        plus.setOnClickListener { if (v < r.max) { v++; valTv.text = "$v"; ann(); writeInt(r, v); glimpse(r) } }
         row.addView(minus); row.addView(valTv); row.addView(plus)
         return row
     }
