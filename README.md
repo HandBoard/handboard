@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.42.0 — Home pages follow your finger** (home pages now move with your finger from the first touch, slow down at the ends, and settle with a spring at the speed you let go. You can catch a page while it is still moving).
 - **v0.41.0 — Your own icon for any app, and settings that act while you drag** (your own icon for any app, and settings that act while you drag).
 - **v0.40.0 — Glassphone theme: shining tiles, a deep blue glow and a frosted dock** (glassphone theme: shining tiles, a deep blue glow and a frosted dock).
 - **v0.39.0 — App drawer with category tabs and a menu for every app** (app drawer with category tabs and a menu for every app).
