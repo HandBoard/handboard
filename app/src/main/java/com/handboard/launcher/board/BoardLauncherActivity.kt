@@ -45,6 +45,8 @@ class BoardLauncherActivity : Activity() {
     private val appWidgetManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
     private val appWidgetHost by lazy { android.appwidget.AppWidgetHost(this, 0x4254) }
     private var pendingWidgetId = -1
+    private val pages = BoardPageManager()
+    private var shownDefault = false                                  // the first load opens on the default page
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -294,6 +296,7 @@ class BoardLauncherActivity : Activity() {
         for (t in order) byToken[t]?.let { if (!ordered.contains(it)) ordered.add(it) }
         items.forEach { if (!ordered.contains(it)) ordered.add(it) }
         view.items = ordered
+        syncPages()
         view.showLabels = prefs.getBoolean("labels", true)
         view.badgesEnabled = prefs.getBoolean("badges", true)
         view.applyPrefs()
@@ -725,6 +728,22 @@ class BoardLauncherActivity : Activity() {
         }
         if (chosen.size < 4) for (a in all) { if (!chosen.containsKey(a.pkg)) chosen[a.pkg] = a; if (chosen.size >= 4) break }
         return chosen.values.toList()
+    }
+
+    /** Keeps the page manager in step with the pages the layout makes; Home goes to its default page. */
+    private fun syncPages() {
+        pages.syncCount(view.pageCount)
+        pages.setDefaultPage(BoardPageManager.loadDefault(prefs))
+        view.defaultPage = pages.defaultPage
+        if (!shownDefault) { shownDefault = true; view.goToDefaultPage() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home pressed while the home is already in front with nothing open: turn to the default page
+        if (intent.hasCategory(Intent.CATEGORY_HOME) && !(menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen)) {
+            view.goToDefaultPage()
+        }
     }
 
     @Deprecated("home stays put")

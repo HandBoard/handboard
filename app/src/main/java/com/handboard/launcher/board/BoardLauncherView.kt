@@ -476,7 +476,17 @@ class BoardLauncherView(context: Context) : View(context) {
 
     private var leaves: List<List<BoardItem>> = emptyList()
     private var page = 0
+    /** The page Home returns to (BoardPageManager keeps it; clamped to the pages that exist). */
+    var defaultPage = 0
     private val screens get() = maxOf(1, (leaves.size + 1) / 2)
+    /** How many pages (two leaves each) the home has now. */
+    val pageCount: Int get() = screens
+
+    /** Jumps to the default page without the page-turn animation. */
+    fun goToDefaultPage() {
+        val to = defaultPage.coerceIn(0, screens - 1)
+        if (to != page) { page = to; invalidate() }
+    }
 
     private data class Hit(val rect: RectF, val item: BoardItem?, val app: BoardApp?, val action: () -> Unit)
     private val hits = ArrayList<Hit>()
