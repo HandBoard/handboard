@@ -125,6 +125,8 @@ class BoardLauncherActivity : Activity() {
             insets
         }
         view.onAz = { index.show(allApps) }
+        view.onGesture = { g -> runGesture(g) }
+        settings.onPickApp = { use -> index.show(allApps, "Open an app") { app -> use(app.pkg, app.label) } }
     }
 
     override fun onResume() { super.onResume(); applyNight(); loadApps() }
@@ -753,6 +755,25 @@ class BoardLauncherActivity : Activity() {
         }
         if (chosen.size < 4) for (a in all) { if (!chosen.containsKey(a.pkg)) chosen[a.pkg] = a; if (chosen.size >= 4) break }
         return chosen.values.toList()
+    }
+
+    /** Does what is chosen for a gesture in Settings, Gestures and inputs. */
+    private fun runGesture(g: BoardGestureActions.Gesture) {
+        when (BoardGestureActions.parse(prefs.getString(g.prefKey, null), g)) {
+            BoardGestureActions.Action.NONE -> {}
+            BoardGestureActions.Action.DRAWER -> index.show(allApps)
+            BoardGestureActions.Action.SEARCH -> index.show(allApps, focusSearch = true)
+            BoardGestureActions.Action.NOTIFICATIONS -> view.expandShade(false)
+            BoardGestureActions.Action.QUICK_SETTINGS -> view.expandShade(true)
+            BoardGestureActions.Action.PAGES -> pagesWindow.open(pageOwner)
+            BoardGestureActions.Action.EDIT -> startEdit(null)
+            BoardGestureActions.Action.SETTINGS -> settings.show()
+            BoardGestureActions.Action.NIGHT -> settings.setNight(if (BoardTheme.night) "off" else "on")
+            BoardGestureActions.Action.NEXT_PAGE -> view.turnPage(1)
+            BoardGestureActions.Action.PREVIOUS_PAGE -> view.turnPage(-1)
+            BoardGestureActions.Action.VOICE -> runCatching { startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            BoardGestureActions.Action.OPEN_APP -> prefs.getString(g.appKey, null)?.let { pkg -> allApps.firstOrNull { it.pkg == pkg }?.launch?.invoke(null) }
+        }
     }
 
     // ---- edit mode: select several tiles, move them together or make a folder ----

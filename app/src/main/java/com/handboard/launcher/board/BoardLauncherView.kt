@@ -71,6 +71,7 @@ class BoardLauncherView(context: Context) : View(context) {
     fun leafItems(): List<List<BoardItem>> = leaves
     var pins: List<BoardApp> = emptyList()
     var onAz: () -> Unit = {}
+    var onGesture: (BoardGestureActions.Gesture) -> Unit = {}
     var onAppLongPress: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
     var onOpenFolder: (FolderItem) -> Unit = {}
     var onLayoutChanged: () -> Unit = {}
@@ -401,12 +402,12 @@ class BoardLauncherView(context: Context) : View(context) {
     /** Width in px that the side rail takes from the left (0 with a bottom dock). */
     fun railWidth(): Int = if (width == 0 || height == 0) 0 else dp(currentLayout().left).roundToInt()
 
-    /** Expand the system notification shade (swipe-down gesture). Uses the hidden StatusBarManager. */
+    /** Opens the notification shade, or the quick settings. Uses the hidden StatusBarManager. */
     @SuppressLint("WrongConstant")
-    private fun expandNotifications() {
+    fun expandShade(quickSettings: Boolean) {
         runCatching {
             val sb = context.getSystemService("statusbar")
-            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+            Class.forName("android.app.StatusBarManager").getMethod(if (quickSettings) "expandSettingsPanel" else "expandNotificationsPanel").invoke(sb)
         }
     }
     private val railRect = RectF()
@@ -601,8 +602,32 @@ class BoardLauncherView(context: Context) : View(context) {
         }
     }
 
+    private var lastTapAt = 0L; private var lastTapX = 0f; private var lastTapY = 0f
+    private var twoDown = false; private var twoSpan = 0f; private var twoY = 0f
+
+    /** Two-finger gestures: from the second finger down until all fingers are up, nothing else reacts. */
+    private fun twoFingers(e: MotionEvent): Boolean {
+        fun span() = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> twoDown = false
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !pickedUp && !edit.isActive) {
+                handler.removeCallbacks(pickup); twoDown = true; pressed = null; moved = false
+                twoSpan = span(); twoY = (e.getY(0) + e.getY(1)) / 2; invalidate()
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (twoDown && e.pointerCount == 2)
+                BoardGestureActions.twoFinger(twoSpan, span(), (e.getY(0) + e.getY(1)) / 2 - twoY, dp(70))?.let { onGesture(it) }
+        }
+        val mine = twoDown
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) twoDown = false
+        return mine
+    }
+
+    /** Turns one page forward or back when there is one. */
+    fun turnPage(by: Int) { val to = page + by; if (to in 0 until screens) startPage(to, by) }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (handleUndoToastTouch(e.actionMasked, e.x, e.y, android.os.SystemClock.uptimeMillis())) return true
+        if (twoFingers(e)) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; moved = false; pickedUp = false
@@ -636,8 +661,7 @@ class BoardLauncherView(context: Context) : View(context) {
                     val dx = e.x - downX; val dy = e.y - downY
                     if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
                     else if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
-                        if (dy > 0) expandNotifications()          // swipe down -> notification shade
-                        else onAz()                                // swipe up -> app drawer
+                        onGesture(if (dy > 0) BoardGestureActions.Gesture.SWIPE_DOWN else BoardGestureActions.Gesture.SWIPE_UP)
                     } else if (abs(dx) > dp(60)) {
                         if (dx < 0 && page < screens - 1) startPage(page + 1, 1)
                         else if (dx > 0 && page > 0) startPage(page - 1, -1)
@@ -652,7 +676,12 @@ class BoardLauncherView(context: Context) : View(context) {
                         val opts = if (reduceMotion) null else android.app.ActivityOptions.makeScaleUpAnimation(this, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt())
                         app.launch(opts)
                     } else if (item is FolderItem) onOpenFolder(item)
-                    else h?.action?.invoke()
+                    else if (h != null) h.action()
+                    else {
+                        val now = e.eventTime
+                        if (BoardGestureActions.isDoubleTap(lastTapAt, now, hypot(e.x - lastTapX, e.y - lastTapY), dp(48))) { lastTapAt = 0; onGesture(BoardGestureActions.Gesture.DOUBLE_TAP) }
+                        else { lastTapAt = now; lastTapX = e.x; lastTapY = e.y }
+                    }
                 }
                 pickedUp = false; dragItem = null; dragApp = null; dropTarget = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()

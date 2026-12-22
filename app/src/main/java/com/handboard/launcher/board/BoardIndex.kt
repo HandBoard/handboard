@@ -37,7 +37,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     private var title = "All Apps"
     private var tapAction: (BoardApp) -> Unit = { it.launch(null) }
 
-    fun show(apps: List<BoardApp>, title: String = "All Apps", onTap: (BoardApp) -> Unit = { it.launch(null) }) {
+    fun show(apps: List<BoardApp>, title: String = "All Apps", focusSearch: Boolean = false, onTap: (BoardApp) -> Unit = { it.launch(null) }) {
         if (overlay != null) return
         this.title = title; this.tapAction = onTap
         all = apps                                   // already in the order chosen in Settings, App drawer, Sort apps by
@@ -92,6 +92,10 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = scrim
         BoardAnim.growIn(win)
+        if (focusSearch) search.post {
+            search.requestFocus()
+            (act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(search, 0)
+        }
     }
 
     fun hide() { val o = overlay ?: return; overlay = null; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }

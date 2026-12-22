@@ -57,6 +57,8 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onHiddenApps: () -> Unit = {}
     var onPages: () -> Unit = {}
     var onEditHome: () -> Unit = {}
+    /** Lets the user pick an app; gives its package and name. */
+    var onPickApp: ((String, String) -> Unit) -> Unit = {}
     var hiddenCount: () -> Int = { 0 }
     var getBadgesOn: () -> Boolean = { true }
     var setBadgesOn: (Boolean) -> Unit = {}
@@ -414,14 +416,23 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val row = rowBase()
         row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val cur = readStr(r)
-        val valTv = tv(r.opts.firstOrNull { it.first == cur }?.second ?: cur, 13f, BoardTheme.lo)
+        val gesture = BoardGestureActions.byKey(r.key)
+        fun shown(v: String): String {
+            val app = if (gesture != null && v == BoardGestureActions.OPEN_APP) prefs.getString(gesture.appNameKey, "") ?: "" else ""
+            return if (app.isNotEmpty()) "Open $app" else r.opts.firstOrNull { it.first == v }?.second ?: v
+        }
+        val valTv = tv(shown(cur), 13f, BoardTheme.lo)
         row.addView(valTv); row.addView(chev())
         fun desc() { row.contentDescription = "${r.label}, ${valTv.text}" }
         desc()
         row.setOnClickListener {
             if (r.opts.isEmpty()) return@setOnClickListener
             pickerPopup(r.label, r.opts, readStr(r)) { v ->
-                writeStr(r, v); valTv.text = r.opts.firstOrNull { it.first == v }?.second ?: v; desc()
+                if (gesture != null && v == BoardGestureActions.OPEN_APP) {
+                    onPickApp { pkg, name -> prefs.edit().putString(gesture.appKey, pkg).putString(gesture.appNameKey, name).apply(); writeStr(r, v); valTv.text = shown(v); desc() }
+                    return@pickerPopup
+                }
+                writeStr(r, v); valTv.text = shown(v); desc()
                 if (r.key == "theme" || r.key == "night") rebuild()
             }
         }

@@ -1,37 +1,48 @@
 package com.handboard.launcher.board
 
+import kotlin.math.abs
+
+/** What each home gesture does (Settings, Gestures and inputs). Pure rules, no Android imports. */
 object BoardGestureActions {
-    const val KEY_UP = "set:gestureSwipeUp"
-    const val KEY_DOWN = "set:gestureSwipeDown"
-    const val KEY_DOUBLE = "set:gestureDoubleTap"
-    const val KEY_PINCH = "set:gesturePinch"
-    const val KEY_UP_APP = "set:gestureSwipeUpApp"
-    const val KEY_DOWN_APP = "set:gestureSwipeDownApp"
-    const val KEY_DOUBLE_APP = "set:gestureDoubleTapApp"
-    const val KEY_PINCH_APP = "set:gesturePinchApp"
+    /** A gesture and the settings key of its choice; [fallback] is what it does until something else is chosen. */
+    enum class Gesture(val key: String, val fallback: String) {
+        SWIPE_UP("gSwUp", "Open app drawer"), SWIPE_DOWN("gSwDown", "Show notifications"),
+        TWO_UP("gSw2Up", "None"), TWO_DOWN("gSw2Down", "None"),
+        PINCH_IN("gPinchIn", "Edit home screen"), PINCH_OUT("gPinchOut", "None"), DOUBLE_TAP("gDouble", "None");
 
-    const val DRAWER = "drawer"
-    const val SEARCH = "search"
-    const val NOTIFICATIONS = "notifications"
-    const val QUICK_SETTINGS = "quick_settings"
-    const val OVERVIEW = "overview"
-    const val SETTINGS = "settings"
-    const val APP = "app"
-    const val NONE = "none"
-
-    private val ALL_ACTIONS = setOf(DRAWER, SEARCH, NOTIFICATIONS, QUICK_SETTINGS, OVERVIEW, SETTINGS, APP, NONE)
-
-    fun defaultFor(gesture: String): String = when (gesture) {
-        "swipeUp" -> DRAWER
-        "swipeDown" -> NOTIFICATIONS
-        "doubleTap" -> NONE
-        "pinch" -> NONE
-        else -> NONE
+        val prefKey get() = "set:$key"
+        val appKey get() = "set:${key}App"
+        val appNameKey get() = "set:${key}AppName"
     }
 
-    fun action(saved: String?, default: String): String = saved?.takeIf { it in ALL_ACTIONS } ?: default
+    enum class Action(val label: String) {
+        NONE("None"), DRAWER("Open app drawer"), SEARCH("Search"), NOTIFICATIONS("Show notifications"), QUICK_SETTINGS("Quick settings"),
+        PAGES("Home pages"), EDIT("Edit home screen"), SETTINGS("Board settings"), NIGHT("Toggle night mode"),
+        NEXT_PAGE("Next page"), PREVIOUS_PAGE("Previous page"), VOICE("Voice search"), OPEN_APP("Open an app")
+    }
 
-    fun appFor(savedApp: String?): String? = savedApp?.takeIf { it.isNotEmpty() }
+    const val OPEN_APP = "Open an app"
 
-    fun shouldRun(action: String): Boolean = action != NONE
+    /** The choices of every gesture row: only what really works, each once. */
+    val OPTIONS: List<Pair<String, String>> = Action.values().map { it.label to it.label }
+
+    /** The action of a saved choice. Nothing saved gives the gesture's own default; a choice that no longer exists does nothing. */
+    fun parse(saved: String?, g: Gesture): Action {
+        val want = if (saved.isNullOrBlank()) g.fallback else saved.trim()
+        return Action.values().firstOrNull { it.label == want } ?: Action.NONE
+    }
+
+    fun byKey(key: String?): Gesture? = Gesture.values().firstOrNull { it.key == key }
+
+    /** Two fingers: a clear change of distance is a pinch, else a long enough way up or down is a swipe. */
+    fun twoFinger(startSpan: Float, endSpan: Float, dy: Float, minWay: Float): Gesture? = when {
+        startSpan > 0 && endSpan < startSpan * 0.72f -> Gesture.PINCH_IN
+        startSpan > 0 && endSpan > startSpan * 1.4f -> Gesture.PINCH_OUT
+        abs(dy) < minWay -> null
+        dy < 0 -> Gesture.TWO_UP
+        else -> Gesture.TWO_DOWN
+    }
+
+    /** True when a tap on free space at [now] makes a double tap with the one at [last]. */
+    fun isDoubleTap(last: Long, now: Long, distance: Float, reach: Float): Boolean = last > 0 && now - last in 30..380 && distance <= reach
 }
