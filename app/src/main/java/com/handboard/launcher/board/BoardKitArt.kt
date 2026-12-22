@@ -3,6 +3,7 @@ package com.handboard.launcher.board
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -156,6 +157,26 @@ object BoardKitArt {
         KitLook.CURRENT -> null
         KitLook.GLOSS -> if (strong) Color.WHITE else BoardTheme.ink
         else -> BoardTheme.ink
+    }
+
+    private const val HARD_CONTRAST = 14f
+    private fun oneBit(sign: Float): ColorMatrixColorFilter {
+        val k = HARD_CONTRAST * sign; val o = 127.5f - k * 127.5f
+        val r = .299f * k; val g = .587f * k; val b = .114f * k
+        return ColorMatrixColorFilter(floatArrayOf(r, g, b, 0f, o, r, g, b, 0f, o, r, g, b, 0f, o, 0f, 0f, 0f, 1f, 0f))
+    }
+    private val dayTile = oneBit(1f)
+
+    /** Colour treatment of an app tile: black and white for a one-bit kit, or null to keep the tile's colours. */
+    fun tileFilter(): ColorFilter? = if (look() == KitLook.HARD) dayTile else null
+
+    /** The shine over a tile of a glossy kit: light above the middle, a soft glow at the bottom. */
+    fun tileShine(c: Canvas, l: Float, t: Float, w: Float, h: Float) {
+        if (look() != KitLook.GLOSS) return
+        val e = w * .07f; val r = w * .16f
+        fill.style = Paint.Style.FILL; fill.color = 0x73FFFFFF
+        rect.set(l + e, t + e, l + w - e, t + h * .47f); c.drawRoundRect(rect, r, r, fill)
+        fill.color = 0x22FFFFFF; rect.set(l + e * 2, t + h * .72f, l + w - e * 2, t + h - e); c.drawOval(rect, fill)
     }
 
     /** Home label text and its outline on a dark kit wallpaper: white on near black; null keeps the theme's own colours. */

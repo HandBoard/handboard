@@ -97,7 +97,6 @@ class BoardLauncherView(context: Context) : View(context) {
     private var dockBgOn = true                // Show dock background (Settings, Dock)
     private var homeLocked = false             // Lock desktop (Settings, Home screen)
     private var iconPackSaved = ""                // Icon pack (Settings, Icons)
-    private var kitKeySaved = ""                  // style kit and night mode last applied
     var onIconPack: (() -> Unit)? = null          // called when the chosen pack changes
 
     fun applyPrefs() {
@@ -119,15 +118,14 @@ class BoardLauncherView(context: Context) : View(context) {
         homeLocked = p.getBoolean("set:lock", false)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
-        val kit = BoardStyleKits.forTheme(BoardThemes.active.id)
+        val kit = BoardStyleKits.forTheme(BoardThemes.active.name)
         val night = BoardTheme.night
         BoardKitWallpaper.select(kit, night, false)
-        val kitKey = kit.id + (if (night) "/n" else "/d")
-        if (kitKey != kitKeySaved) { kitKeySaved = kitKey; onIconPack?.invoke() }
+        BoardKitWallpaper.prepare(width, height)
     }
 
     /** The style kit of the active theme. */
-    fun currentKit(): BoardStyleKit = BoardStyleKits.forTheme(BoardThemes.active.id)
+    fun currentKit(): BoardStyleKit = BoardStyleKits.forTheme(BoardThemes.active.name)
     /** True in night mode. */
     fun currentNight(): Boolean = BoardTheme.night
 
@@ -897,6 +895,10 @@ class BoardLauncherView(context: Context) : View(context) {
                 stroke.color = line; stroke.strokeWidth = px1
                 if (labelBg == "Pill") canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, stroke)
                 else canvas.drawRect(l, tp2, r, bt, stroke)
+            }
+            if (labelBg == "None" && BoardKitArt.look() == KitLook.HARD) {       // a plain plate: the one-bit desktop pattern would run into the letters
+                val half = txt.measureText(ln) / 2 + dp(3); fill.shader = null; fill.color = paper
+                canvas.drawRect(cx - half, baseline - dp(10) * fontScale, cx + half, baseline + dp(3), fill)
             }
             if (labelShadow && labelBg == "None") {
                 txt.color = BoardKitArt.homeHalo() ?: halo

@@ -4,10 +4,11 @@ import android.graphics.Bitmap
 
 /** The style kit's checker wallpaper: built once per size and palette, then reused. Drawing never builds it. */
 object BoardKitWallpaper {
-    /** Side of one checker cell in px. */
-    const val CELL_PX = 16
+    /** Side of one checker cell and width of one stripe in px. */
+    const val CELL_PX = 2
 
     private var on = false
+    private var stripes = false
     private var paper = 0
     private var shade = 0
     private var cached: Bitmap? = null
@@ -17,7 +18,8 @@ object BoardKitWallpaper {
         val palette = kit.palette(night)
         val treated = BoardKitSource.wallpaperTreated(kit, night)
         on = BoardKitSource.pick(ownChoice, "", treated) == KitSource.KIT &&
-            kit.wallpaper == KitWallpaper.CHECKER
+            kit.wallpaper != KitWallpaper.CURRENT
+        stripes = kit.wallpaper == KitWallpaper.STRIPES
         if (palette != null) {
             paper = palette.paper
             shade = palette.shade
@@ -36,7 +38,7 @@ object BoardKitWallpaper {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val row = IntArray(w)
         for (y in 0 until h) {
-            for (x in 0 until w) row[x] = BoardKitSource.checkerAt(x, y, CELL_PX, paper, shade)
+            for (x in 0 until w) row[x] = if (stripes) BoardKitSource.stripeAt(x, CELL_PX, paper, shade) else BoardKitSource.checkerAt(x, y, CELL_PX, paper, shade)
             b.setPixels(row, 0, w, 0, y, w, 1)
         }
         cached = b

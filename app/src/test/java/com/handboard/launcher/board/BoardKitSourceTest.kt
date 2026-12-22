@@ -70,6 +70,7 @@ class BoardKitSourceTest {
     @Test
     fun greyboxIsFoundByThemeName() {
         assertEquals(BoardStyleKits.GREYBOX_ID, BoardStyleKits.forTheme("Greybox").id)
+        for (def in BoardThemes.builtIn) assertEquals(def.id, BoardStyleKits.forTheme(def.name), BoardStyleKits.forTheme(def.id))
     }
 
     @Test

@@ -76,8 +76,8 @@ class BoardPinstripeKitTest {
         assertEquals(KitTitleBar.STRIPED, kit.titleBar)
         assertEquals(KitButton.SQUARE, kit.button)
         assertEquals(KitBevel.GLOSS, kit.bevel)
-        assertEquals(KitWallpaper.CHECKER, kit.wallpaper)
-        assertEquals(KitIcon.DITHER_1BIT, kit.icon)
+        assertEquals(KitWallpaper.STRIPES, kit.wallpaper)
+        assertEquals(KitIcon.GLOSS, kit.icon)
     }
 
     @Test

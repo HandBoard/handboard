@@ -41,6 +41,9 @@ object BoardKitSource {
         return out
     }
 
+    /** Fine vertical stripes: one line of shade, then two of paper. */
+    fun stripeAt(x: Int, line: Int, paper: Int, shade: Int): Int = if (line > 0 && (x / line) % 3 == 0) shade else paper
+
     /** Checker colour at x, y: paper or shade, alternating every cell pixels. */
     fun checkerAt(x: Int, y: Int, cell: Int, paper: Int, shade: Int): Int {
         if (cell <= 0) return paper

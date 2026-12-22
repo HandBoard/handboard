@@ -345,15 +345,12 @@ object BoardArt {
             canvas.drawBitmap(packIcon, null, packDst, TILE_PAINT)
             return
         }
-        val kitIcon = BoardKitIcons.iconFor(pkg)
-        if (kitIcon != null) {
-            packDst.set(left, top, left + w, top + h)
-            canvas.drawBitmap(kitIcon, null, packDst, TILE_PAINT)
-            return
-        }
         val g = knownGlyph(label)
+        TILE_PAINT.colorFilter = BoardKitArt.tileFilter()          // the style kit's icon treatment; null for the older themes
         if (g != null) drawTile(canvas, g, left, top, w, h)
         else drawRealTile(canvas, pkg, icon, left, top, w, h)
+        TILE_PAINT.colorFilter = null
+        BoardKitArt.tileShine(canvas, left, top, w, h)
     }
 
     // Map real installed apps to the styled Board glyph set (keyword -> APPS key). Specific first.

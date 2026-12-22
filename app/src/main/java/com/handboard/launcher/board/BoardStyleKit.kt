@@ -13,10 +13,10 @@ enum class KitButton { CURRENT, SQUARE }
 enum class KitBevel { CURRENT, NONE, GLOSS, RAISED }
 
 /** How the wallpaper is drawn. */
-enum class KitWallpaper { CURRENT, CHECKER }
+enum class KitWallpaper { CURRENT, CHECKER, STRIPES }
 
 /** How app icons are drawn. */
-enum class KitIcon { CURRENT, DITHER_1BIT }
+enum class KitIcon { CURRENT, DITHER_1BIT, GLOSS }
 
 /** How a kit is drawn as a whole: today's drawing, hard black frames, raised 3D edges, or glossy and rounded. */
 enum class KitLook { CURRENT, HARD, RAISED, GLOSS }
@@ -93,7 +93,7 @@ object BoardStyleKits {
             0xFFB4BCC8.toInt(), 0xFF2A2F36.toInt(), 0xFFEEF1F5.toInt()
         ),
         KitFrame.FRAMED, KitTitleBar.STRIPED, KitButton.SQUARE,
-        KitBevel.GLOSS, KitWallpaper.CHECKER, KitIcon.DITHER_1BIT
+        KitBevel.GLOSS, KitWallpaper.STRIPES, KitIcon.GLOSS
     )
 
     /** Teal desk kit: raised and sunken edges, the Teal Desk theme's own colours by day and by night. */
@@ -122,6 +122,6 @@ object BoardStyleKits {
     /** The registered kits (DEFAULT is not listed). */
     val all: List<BoardStyleKit> = listOf(GREYBOX, PINSTRIPE, TEAL_DESK)
 
-    /** The kit of a theme by its display name; any other name gives DEFAULT. */
-    fun forTheme(name: String): BoardStyleKit = all.firstOrNull { it.name == name } ?: DEFAULT
+    /** The kit of a theme by its display name or its id; anything else gives DEFAULT. */
+    fun forTheme(name: String): BoardStyleKit = all.firstOrNull { it.name == name || it.id == name } ?: DEFAULT
 }

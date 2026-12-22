@@ -32,7 +32,6 @@ class BoardLauncherActivity : Activity() {
     private var tidyAt = 0L                                           // uptime of the last tidy or undo step
     private val iconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var iconGen = 0
-    private var kitBuiltKey = ""
     private val barLeaf = android.graphics.RectF()
     private val undoBar by lazy {
         BoardUndoBar(this).also {
@@ -228,23 +227,6 @@ class BoardLauncherActivity : Activity() {
                 if (gen == iconGen && !isDestroyed) {
                     BoardIconPacks.publish(map)
                     view.invalidate()
-                }
-            }
-        }
-
-        val kit = view.currentKit()
-        val night = view.currentNight()
-        val kitKey = kit.id + (if (night) "/n" else "/d") + pkgs.sorted().joinToString(",")
-        if (kitKey != kitBuiltKey) {
-            kitBuiltKey = kitKey
-            val kitPkgs = ArrayList(pkgs)
-            iconExecutor.execute {
-                val kitMap = BoardKitIcons.build(ctx, kitPkgs, kit, night)
-                runOnUiThread {
-                    if (kitKey == kitBuiltKey && !isDestroyed) {
-                        BoardKitIcons.publish(kitMap)
-                        view.invalidate()
-                    }
                 }
             }
         }
