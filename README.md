@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.34.1 — Fix: Text at 200 percent font size is not clipped and does not overlap** (fix: Text at 200 percent font size is not clipped and does not overlap).
 - **v0.34.0 — Home Page Manager: Add, Remove, Reorder, Default** (home Page Manager: Add, Remove, Reorder, Default).
 - **v0.33.1 — Fix: Every touch target is at least 48 dp wide and high** (search boxes, menu rows and buttons are easier to tap. Also fixed: Greybox now really shows black-and-white icons on its desktop pattern, and Pinstripe shows glossy icons on fine stripes).
 - **v0.33.0 — Style kits bring their own wallpaper and icon treatment** (style kits bring their own wallpaper and icon treatment).
