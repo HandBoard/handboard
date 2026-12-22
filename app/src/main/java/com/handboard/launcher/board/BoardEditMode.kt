@@ -35,14 +35,14 @@ object BoardEditMode {
      * Moves the tiles that are [picked] to leaf [to], in front of [before] when that tile is there, else to its end. They keep their order.
      * Nothing is lost: a leaf that gets too full hands tiles on to the next one.
      */
-    fun <T> moveGroup(leaves: List<List<T>>, to: Int, before: T?, size: Int = BoardPageLayout.LEAF_SIZE, picked: (T) -> Boolean): List<List<T>> {
+    fun <T> moveGroup(leaves: List<List<T>>, to: Int, before: T?, fits: (List<T>) -> Boolean = { it.size <= BoardPageLayout.LEAF_SIZE }, picked: (T) -> Boolean): List<List<T>> {
         if (to < 0) return leaves
         val group = leaves.flatten().filter(picked)
         val out = leaves.map { l -> l.filterNot(picked).toMutableList() }.toMutableList()
         while (out.size <= to) out.add(ArrayList())
         val at = if (before == null) -1 else out[to].indexOfFirst { it === before || it == before }
         out[to].addAll(if (at >= 0) at else out[to].size, group)
-        return BoardPageLayout.fit(out, size)
+        return BoardPageLayout.fit(out, fits)
     }
 
     /** True when the selection can become one folder: two or more apps, no folders, not too many. */

@@ -49,6 +49,10 @@ class BoardLauncherActivity : Activity() {
     private lateinit var pagesWindow: BoardPagesWindow
     private lateinit var editBar: BoardEditBar
     private lateinit var iconPicker: BoardIconPicker
+    private lateinit var widgetPicker: BoardWidgetPicker
+    private lateinit var widgetBox: BoardWidgetBox
+    private lateinit var widgetLayer: BoardWidgetLayer
+    private var widgetForHome = false                                 // the widget being added goes to the home, not to the side panel
     private var shownDefault = false                                  // the first load opens on the default page
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +62,11 @@ class BoardLauncherActivity : Activity() {
         root = android.widget.FrameLayout(this)
         view = BoardLauncherView(this)
         root.addView(view)
+        widgetLayer = BoardWidgetLayer(this, view, appWidgetManager, appWidgetHost); view.widgets = widgetLayer
+        root.addView(widgetLayer, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        widgetPicker = BoardWidgetPicker(this, root, appWidgetManager); widgetBox = BoardWidgetBox(this, root, view)
+        view.onWidgetHold = { w -> widgetBox.show(w, { view.removeWidget(w) }) { saveWidgetSizes(); saveFolders() } }
+        forgetRemovedWidgets()
         BoardTileA11y.keepModal(root)
         index = BoardIndex(this, root)
         menu = BoardMenu(this, root)
@@ -112,6 +121,7 @@ class BoardLauncherActivity : Activity() {
         settings.hiddenCount = { hiddenApps.size }
         pagesWindow = BoardPagesWindow(this, root)
         settings.onEditHome = { startEdit(null) }
+        settings.onAddWidget = { widgetPicker.show({ i -> view.cellsFor(i.minWidth, i.minHeight) }) { i -> addHomeWidget(i) } }
         settings.onPages = { pagesWindow.open(pageOwner) }
         settings.onHiddenApps = { index.show(hiddenApps, "Hidden Apps") { app -> setHidden(app.pkg, false); loadApps() } }
         BoardNotifications.onChange = { runOnUiThread { view.invalidate() } }
@@ -166,7 +176,44 @@ class BoardLauncherActivity : Activity() {
     override fun onStart() { super.onStart(); runCatching { appWidgetHost.startListening() } }
     override fun onStop() { super.onStop(); runCatching { appWidgetHost.stopListening() } }
 
+    // ---- widgets on the home: the saved order says which are shown, "homeWidgets" how big they are ----
+    private fun widgetSizes() = BoardFlow.parse(prefs.getString(BoardFlow.KEY, null))
+    private fun saveWidgetSizes() {
+        val now = view.items.filterIsInstance<WidgetItem>().associate { it.id to it.size }
+        prefs.edit().putString(BoardFlow.KEY, BoardFlow.encode(widgetSizes() + now)).apply()
+    }
+
+    /** A removed widget is kept until the next start, so Undo can bring it back with what it showed. A layout saved for another fold state keeps its own. */
+    private fun forgetRemovedWidgets() {
+        val sizes = widgetSizes(); if (sizes.isEmpty()) return
+        val used = prefs.all.filterKeys { it != BoardFlow.KEY && it != "widgets" }.values.filterIsInstance<String>().filter { "w:" in it }
+        val gone = sizes.keys.filter { id -> used.none { Regex("(^|[^a-z])w:$id([^0-9]|$)").containsMatchIn(it) } }
+        if (gone.isEmpty()) return
+        gone.forEach { id -> runCatching { appWidgetHost.deleteAppWidgetId(id) } }
+        prefs.edit().putString(BoardFlow.KEY, BoardFlow.encode(sizes - gone.toSet())).apply()
+    }
+
+    private fun addHomeWidget(info: android.appwidget.AppWidgetProviderInfo) {
+        val id = appWidgetHost.allocateAppWidgetId(); pendingWidgetId = id; widgetForHome = true
+        if (runCatching { appWidgetManager.bindAppWidgetIdIfAllowed(id, info.provider) }.getOrDefault(false)) { configureWidget(id); return }
+        // the first time the system asks whether this launcher may show widgets
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), REQ_BIND)
+        }.onFailure { appWidgetHost.deleteAppWidgetId(id) }
+    }
+
+    /** Lets the widget ask its own questions first, when it must. */
+    private fun configureWidget(id: Int) {
+        val info = appWidgetManager.getAppWidgetInfo(id)
+        val optional = android.os.Build.VERSION.SDK_INT >= 31 && info != null && info.widgetFeatures and android.appwidget.AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (info?.configure == null || optional) { finishAddWidget(id); return }
+        runCatching { appWidgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null) }.onFailure { finishAddWidget(id) }
+    }
+
     private fun addWidget() {
+        widgetForHome = false
         val id = appWidgetHost.allocateAppWidgetId()
         pendingWidgetId = id
         runCatching {
@@ -182,17 +229,21 @@ class BoardLauncherActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val id = data?.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: pendingWidgetId
         when (requestCode) {
+            REQ_BIND -> if (resultCode == RESULT_OK && pendingWidgetId != -1) configureWidget(pendingWidgetId) else appWidgetHost.deleteAppWidgetId(pendingWidgetId)
             REQ_PICK -> if (resultCode == RESULT_OK && id != -1) {
-                val info = appWidgetManager.getAppWidgetInfo(id)
-                if (info?.configure != null) runCatching {
-                    appWidgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
-                }.getOrElse { finishAddWidget(id) } else finishAddWidget(id)
+                configureWidget(id)
             } else if (id != -1) appWidgetHost.deleteAppWidgetId(id)
             REQ_CONFIG -> if (resultCode == RESULT_OK && id != -1) finishAddWidget(id) else if (id != -1) appWidgetHost.deleteAppWidgetId(id)
         }
     }
 
     private fun finishAddWidget(id: Int) {
+        if (widgetForHome) {
+            val info = appWidgetManager.getAppWidgetInfo(id) ?: return
+            val item = WidgetItem(id, info.loadLabel(packageManager) ?: "Widget", view.cellsFor(info.minWidth, info.minHeight))
+            prefs.edit().putString(BoardFlow.KEY, BoardFlow.encode(widgetSizes() + (id to item.size))).apply()
+            view.addWidget(item); return
+        }
         val ids = prefs.getString("widgets", "")!!.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableList()
         if (!ids.contains(id)) { ids.add(id); prefs.edit().putString("widgets", ids.joinToString(",")).apply() }
         margin.refresh()
@@ -326,6 +377,12 @@ class BoardLauncherActivity : Activity() {
         allApps.filter { it.pkg !in inFolder && it.pkg !in pinnedPkgs }.forEach { items.add(AppItem(it)) }
         // Saved order is read before the folder loop: a folder that is left with one app hands it back to the order.
         var order = prefs.getString("order", "")!!.split(",").filter { it.isNotBlank() }
+        val sizes = widgetSizes()
+        order.mapNotNull { BoardFlow.idOf(it) }.distinct().forEach { id ->
+            val size = sizes[id]; val info = appWidgetManager.getAppWidgetInfo(id)
+            if (size != null && info != null) items.add(WidgetItem(id, info.loadLabel(packageManager) ?: "Widget", size))
+        }
+        widgetLayer.keepOnly(items.filterIsInstance<WidgetItem>().map { it.id }.toSet())
         val kept = keptFolders()
         val counts = HashMap<String, Int>()
         val tidied = ArrayList<Pair<String, String>>()
@@ -361,7 +418,7 @@ class BoardLauncherActivity : Activity() {
     /** Puts the tiles on their saved pages, cut for the chosen number of rows and columns. The saved pages stay, so a bigger grid brings them back. */
     private fun placeItems(all: List<BoardItem>) {
         val unplaced = all.toMutableList()
-        view.showLeaves(BoardPageLayout.pagesFromSaved(prefs.getString(BoardPageLayout.SAVED_KEY, null), all.map { tokenOf(it) }, view.leafSize)
+        view.showLeaves(BoardPageLayout.pagesFromSaved(prefs.getString(BoardPageLayout.SAVED_KEY, null), all.map { tokenOf(it) }, view.leafSize) { true }
             .map { leaf -> leaf.mapNotNull { t -> unplaced.firstOrNull { tokenOf(it) == t }?.also { hit -> unplaced.removeAll { it === hit } } } })
     }
 
@@ -726,7 +783,7 @@ class BoardLauncherActivity : Activity() {
         prefs.edit().putString("hidden", s.joinToString(",")).apply()
     }
 
-    private fun tokenOf(it: BoardItem) = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name }
+    private fun tokenOf(it: BoardItem) = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name; is WidgetItem -> BoardFlow.token(it.id) }
 
     private fun resetHome() {
         prefs.edit().remove("folders").remove("order").remove(BoardPageLayout.SAVED_KEY).apply()
@@ -882,15 +939,17 @@ class BoardLauncherActivity : Activity() {
         super.onNewIntent(intent)
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
         // Home pressed: close whatever is open; with nothing open, turn to the default page
-        val open = iconPicker.isOpen || pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
+        val open = widgetPicker.isOpen || widgetBox.isOpen || iconPicker.isOpen || pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
         if (endEdit()) return
-        if (open) { iconPicker.hide(); pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
+        if (open) { widgetPicker.hide(); widgetBox.hide(); iconPicker.hide(); pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
     }
 
     @Deprecated("home stays put")
     override fun onBackPressed() {
         when {
             menu.isOpen -> menu.hide()
+            widgetBox.isOpen -> widgetBox.hide()
+            widgetPicker.isOpen -> widgetPicker.hide()
             iconPicker.isOpen -> iconPicker.hide()
             pagesWindow.isOpen -> pagesWindow.hide()
             view.edit.isActive -> endEdit()
@@ -903,7 +962,7 @@ class BoardLauncherActivity : Activity() {
     }
 
     companion object {
-        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102
+        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102; private const val REQ_BIND = 9103
         private const val STEP_MS = 10_000L
         private const val OTHER = "\u0000"   // marks folders that a tidy step must not touch; never saved
     }

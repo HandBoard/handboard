@@ -49,7 +49,7 @@ class BoardTileA11y(private val host: View, private val tiles: () -> List<Pair<R
         fun keepModal(root: ViewGroup) {
             fun update() {
                 val kids = (0 until root.childCount).map { root.getChildAt(it) }
-                val top = BoardA11yRules.activeLayer(kids.map { k -> k.layoutParams.let { it.width == ViewGroup.LayoutParams.MATCH_PARENT && it.height == ViewGroup.LayoutParams.MATCH_PARENT } })
+                val top = BoardA11yRules.activeLayer(kids.map { k -> k !is BoardWidgetLayer && k.layoutParams.let { it.width == ViewGroup.LayoutParams.MATCH_PARENT && it.height == ViewGroup.LayoutParams.MATCH_PARENT } })
                 kids.forEachIndexed { i, k ->
                     val mode = if (i < top) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else if (i == 0) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     if (k.importantForAccessibility != mode) k.importantForAccessibility = mode

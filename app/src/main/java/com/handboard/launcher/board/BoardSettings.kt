@@ -57,6 +57,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onHiddenApps: () -> Unit = {}
     var onPages: () -> Unit = {}
     var onEditHome: () -> Unit = {}
+    var onAddWidget: () -> Unit = {}
     /** Lets the user pick an app; gives its package and name. */
     var onPickApp: ((String, String) -> Unit) -> Unit = {}
     var hiddenCount: () -> Int = { 0 }
@@ -527,6 +528,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         return when {
             r.key == BoardPageLayout.ROW_KEY -> ({ onPages() })
             r.key == "editHome" -> ({ hide(); onEditHome() })
+            r.key == "addWidget" -> ({ hide(); onAddWidget() })
             r.key == "manageHidden" -> ({ onHiddenApps(); hide() })
             l.contains("wallpaper") -> ({ runCatching { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }; Unit })
             l.contains("grant") || l.contains("notification access") -> ({ onBadges() })

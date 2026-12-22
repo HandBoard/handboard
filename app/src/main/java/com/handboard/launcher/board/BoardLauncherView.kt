@@ -65,7 +65,7 @@ class BoardLauncherView(context: Context) : View(context) {
         }
 
     /** Shows the home with these leaves (at most 20 tiles each; empty ones stay as empty pages). */
-    fun showLeaves(v: List<List<BoardItem>>) { leaves = BoardPageLayout.fit(v, leafSize); items = leaves.flatten() }
+    fun showLeaves(v: List<List<BoardItem>>) { leaves = BoardPageLayout.fit(v.map { l -> BoardFlow.widgetsFirst(l, gridCols, gridRows) { sizeOf(it) } }) { fitsLeaf(it) }; items = leaves.flatten() }
 
     /** The leaves shown now, for saving. */
     fun leafItems(): List<List<BoardItem>> = leaves
@@ -406,11 +406,57 @@ class BoardLauncherView(context: Context) : View(context) {
     val leafSize get() = BoardGridSize.capacity(gridRows, gridCols)
     /** Asks for the saved pages again, cut for the new number of rows and columns. */
     var onGridChanged: () -> Unit = {}
+    // ---- widgets among the tiles (BoardFlow has the rules, BoardWidgetLayer the views) ----
+    var widgets: BoardWidgetLayer? = null
+    var onWidgetHold: (WidgetItem) -> Unit = {}
+    /** The finger on the home does something: it carries a tile, turns the page or pulls the drawer. */
+    val hasFinger get() = pickedUp || moved
+    private fun sizeOf(it: BoardItem?): BoardFlow.Size = if (it is WidgetItem) BoardFlow.trim(it.size, gridCols, gridRows) else BoardFlow.ONE
+    private fun fitsLeaf(l: List<BoardItem>) = if (l.none { it is WidgetItem }) l.size <= leafSize else BoardFlow.fits(l.map { sizeOf(it) }, gridCols, gridRows)
+    /** The places of the tiles of a leaf; with a gap, the place of the carried tile is among them. */
+    private fun spotsOf(l: List<BoardItem>, gap: Int): List<BoardFlow.Spot> {
+        val s = l.map { sizeOf(it) }.toMutableList(); if (gap in 0..s.size) s.add(gap, sizeOf(dragItem))
+        return BoardFlow.place(s, gridCols, gridRows)
+    }
+    /** Tiles glide from where they are to the places of a new layout. */
+    private fun glideFromHere() { hits.forEach { h -> h.item?.let { spots[tokenOf(it)] = floatArrayOf(h.rect.left, h.rect.top) } }; glideOn() }
+
+    /** The size a widget has at first: as many cells as it asks for. */
+    fun cellsFor(minW: Int, minH: Int): BoardFlow.Size {
+        val a = currentLayout()
+        return BoardFlow.Size(BoardFlow.cells(minW.toFloat(), dp(a.pitchX), dp(a.t), gridCols), BoardFlow.cells(minH.toFloat(), dp(a.pitch), dp(a.th + a.label), gridRows))
+    }
+    /** Puts a widget on the page shown, or on the next one with room for it, and goes there. */
+    fun addWidget(item: WidgetItem) {
+        onLayoutWillChange()
+        val l = leaves.map { it.toMutableList() }.toMutableList(); if (l.isEmpty()) l.add(ArrayList())
+        var at = (page * leavesPerPage until l.size).firstOrNull { fitsLeaf(l[it] + item) } ?: -1
+        if (at < 0) { while (l.size % leavesPerPage != 0) l.add(ArrayList()); at = l.size; l.add(ArrayList()) }
+        l[at].add(item); showLeaves(l); onLayoutChanged()
+        val to = at / leavesPerPage; if (to != page) startPage(to, if (to > page) 1 else -1) else invalidate()
+    }
+    fun removeWidget(item: WidgetItem) {
+        onLayoutWillChange(); glideFromHere()
+        showLeaves(leaves.map { l -> l.filterNot { it is WidgetItem && it.id == item.id } }); onLayoutChanged(); invalidate()
+    }
+    private var beforeResize: List<List<BoardItem>> = emptyList()
+    fun startResize() { beforeResize = leaves }
+    fun resize(item: WidgetItem, wanted: BoardFlow.Size): Boolean {
+        val live = items.firstOrNull { it is WidgetItem && it.id == item.id } as? WidgetItem ?: return false
+        val s = BoardFlow.trim(wanted, gridCols, gridRows)
+        if (s == live.size) return false
+        glideFromHere(); live.size = s; item.size = s
+        showLeaves(beforeResize)                    // from the pages before, so what had to go to the next page comes back
+        return true
+    }
+    /** The size that reaches a finger [x], [y] px from the corner of the widget. */
+    fun sizeAt(x: Float, y: Float): BoardFlow.Size { val a = currentLayout(); return BoardFlow.Size(BoardFlow.pulled(x, dp(a.pitchX), dp(a.t), gridCols), BoardFlow.pulled(y, dp(a.pitch), dp(a.th + a.label), gridRows)) }
+    fun widgetRect(item: WidgetItem, out: RectF): Boolean { val h = hits.firstOrNull { (it.item as? WidgetItem)?.id == item.id } ?: return false; out.set(h.rect); return true }
+
     private fun readGrid(p: android.content.SharedPreferences) {
         val r = BoardGridSize.rows(p.getInt("set:gridRows", BoardGridSize.ROWS)); val c = BoardGridSize.cols(p.getInt("set:gridCols", BoardGridSize.COLS))
         if (r == gridRows && c == gridCols) return
-        spots.clear(); hits.forEach { h -> h.item?.let { spots[tokenOf(it)] = floatArrayOf(h.rect.left, h.rect.top) } }      // tiles glide to their new places
-        gridRows = r; gridCols = c; glideOn(); onGridChanged()
+        spots.clear(); glideFromHere(); gridRows = r; gridCols = c; onGridChanged()
     }
     private fun currentLayout() = BoardGridSize.fit(BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp), gridRows, gridCols)
 
@@ -449,6 +495,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun a11yDesc(h: Hit): String = when {
         a11yApp(h) != null -> a11yApp(h)!!.label
         h.item is FolderItem -> (h.item as FolderItem).let { f -> "Folder ${f.name}, ${f.apps.size} ${if (f.apps.size == 1) "app" else "apps"}" }
+        h.item is WidgetItem -> (h.item as WidgetItem).label + " widget"
         else -> "Open app drawer"
     }
     /** A window lies over the home: its tiles are no screen reader nodes until it closes. */
@@ -483,7 +530,7 @@ class BoardLauncherView(context: Context) : View(context) {
             node.isClickable = true; node.isFocusable = true
             val r = Rect(); h.rect.round(r); node.setBoundsInParent(r)
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
-            if (a11yApp(h) != null || h.item is FolderItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
+            if (a11yApp(h) != null || h.item is FolderItem || h.item is WidgetItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
         }
         override fun onPerformActionForVirtualView(id: Int, action: Int, args: Bundle?): Boolean {
             if (id == UNDO_NODE) {
@@ -500,11 +547,13 @@ class BoardLauncherView(context: Context) : View(context) {
                 AccessibilityNodeInfoCompat.ACTION_CLICK -> when {
                     app != null -> { app.launch(null); true }
                     h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
+                    h.item is WidgetItem -> false
                     else -> { h.action(); true }
                 }
                 AccessibilityNodeInfoCompat.ACTION_LONG_CLICK -> when {
                     app != null -> { onAppLongPress(app, h.rect.centerX(), h.rect.centerY()); true }
                     h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
+                    h.item is WidgetItem -> { onWidgetHold(h.item as WidgetItem); true }
                     else -> false
                 }
                 else -> false
@@ -577,19 +626,19 @@ class BoardLauncherView(context: Context) : View(context) {
     // ---- edit mode: tap selects, a drag takes the whole selection along, a swipe still turns the page ----
     val edit = BoardEditMode.State()
     var onEditChanged: () -> Unit = {}
-    fun tokenOf(it: BoardItem): String = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name }
+    fun tokenOf(it: BoardItem): String = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name; is WidgetItem -> BoardFlow.token(it.id) }
     private fun isPicked(it: BoardItem) = edit.isActive && tokenOf(it) in edit.selected
-    private fun toggle(item: BoardItem) { edit.select(tokenOf(item)); haptic(); lastA11yKey = ""; invalidate(); onEditChanged() }
+    private fun toggle(item: BoardItem) { if (item is WidgetItem) return; edit.select(tokenOf(item)); haptic(); lastA11yKey = ""; invalidate(); onEditChanged() }
 
     /** Takes the selection to the page shown (its first leaf with room, else the last one). */
     fun moveSelectionHere() {
         val first = page * leavesPerPage; val n = edit.selected.size
-        val li = (first until first + leavesPerPage).firstOrNull { (leaves.getOrNull(it)?.count { t -> !isPicked(t) } ?: 0) + n <= leafSize } ?: (first + leavesPerPage - 1)
+        val li = (first until first + leavesPerPage).firstOrNull { (leaves.getOrNull(it)?.filter { t -> !isPicked(t) }?.sumOf { t -> sizeOf(t).let { s -> s.w * s.h } } ?: 0) + n <= leafSize } ?: (first + leavesPerPage - 1)
         moveSelection(li, null)
     }
     private fun moveSelection(leaf: Int, before: BoardItem?) {
         onLayoutWillChange()
-        showLeaves(BoardEditMode.moveGroup(leaves, leaf, before, leafSize) { isPicked(it) })
+        showLeaves(BoardEditMode.moveGroup(leaves, leaf, before, { fitsLeaf(it) }) { isPicked(it) })
         onLayoutChanged()
     }
 
@@ -666,11 +715,15 @@ class BoardLauncherView(context: Context) : View(context) {
         if (!overDock && dir == 0 && pageOff == 0f) {
             val li = leafAt(x); val left = dp(a.leafXs.getOrElse(li - page * leavesPerPage) { a.leafXs.last() } + a.m); val top = dp(a.top)
             val list = leaves.getOrNull(li).orEmpty().filter { !lifted(it) }
-            val aim = BoardDragRules.aim(x - left, y - top, dp(a.pitchX), dp(a.pitch), dp(a.t), dp(a.th), list.size, if (li == gapLeaf) gapAt else -1, gridCols)
+            val own = sizeOf(dragItem); val gap = if (li == gapLeaf) gapAt else -1          // a widget lands with its first cell where that is now
+            val aim = BoardDragRules.aim(x - left - (own.w - 1) * dp(a.pitchX) / 2, y - top - (own.h - 1) * dp(a.pitch) / 2, dp(a.pitchX), dp(a.pitch), dp(a.t), dp(a.th),
+                spotsOf(list, gap), gap, gridCols) { n -> dragItem !is WidgetItem && list.getOrNull(n) !is WidgetItem }
             val onto = list.getOrNull(aim.onto)
             if (onto != null && onto !== dragFolder) { dropItem = onto; handler.removeCallbacks(openGap); wantLeaf = gapLeaf; wantAt = gapAt }
-            else if (aim.insert >= 0 && (li != wantLeaf || aim.insert != wantAt)) {
-                wantLeaf = li; wantAt = aim.insert
+            else if (aim.insert >= 0) {
+                val to = if (own.single) aim.insert else BoardFlow.seat(list.map { sizeOf(it) }, aim.insert, own, gridCols, gridRows)
+                if (li == wantLeaf && to == wantAt) { invalidate(); return }
+                wantLeaf = li; wantAt = to
                 handler.removeCallbacks(openGap); handler.postDelayed(openGap, BoardDragRules.WAIT_MS)
             }
         } else handler.removeCallbacks(openGap)
@@ -701,7 +754,9 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     /** Lets the tile glide from the finger into its place. */
-    private fun landFrom(item: BoardItem, x: Float, y: Float) { val a = currentLayout(); spots[tokenOf(item)] = floatArrayOf(x - dp(a.t) / 2, y - dp(a.th) / 2) }
+    private fun landFrom(item: BoardItem, x: Float, y: Float) { val a = currentLayout(); val s = sizeOf(item); spots[tokenOf(item)] = floatArrayOf(x - widthOf(a, s) / 2, y - heightOf(a, s) / 2) }
+    private fun widthOf(a: BoardEngine.Layout, s: BoardFlow.Size) = dp(a.t + (s.w - 1) * a.pitchX)
+    private fun heightOf(a: BoardEngine.Layout, s: BoardFlow.Size) = dp(a.th + (s.h - 1) * a.pitch + if (s.single) 0 else a.label)
 
     private var downHit: Hit? = null
     private var moved = false
@@ -791,7 +846,7 @@ class BoardLauncherView(context: Context) : View(context) {
                     when (BoardLock.onRelease(homeLocked, maxOf(far, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble())), slop.toDouble())) {
                         // held in place -> context menu (apps) or open (folder)
                         BoardLock.Release.MENU -> if (edit.isActive) dragItem?.let { toggle(it) } else dragApp?.let { onAppLongPress(it, e.x, e.y) }
-                            ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) }
+                            ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) } ?: (dragItem as? WidgetItem)?.let { onWidgetHold(it) }
                         BoardLock.Release.DROP -> drop(e.x, e.y)
                         BoardLock.Release.NOTHING -> refuseDrag()
                     }
@@ -829,7 +884,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; dragApp = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
         }
         return true
     }
@@ -927,6 +982,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
         if (gliding) { if (stillMoving || pickedUp) postInvalidateOnAnimation() else { gliding = false; spots.clear() } }
+        widgets?.done()
         if (settling) postInvalidateOnAnimation()
         syncA11y()
     }
@@ -941,12 +997,20 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun drawLeaf(canvas: Canvas, a: BoardEngine.Layout, leafX: Double, page: List<BoardItem>, dx: Float, record: Boolean, gap: Int) {
         val pitchX = a.pitchX.toDouble(); val pitch = a.pitch.toDouble()
         var shown = 0
+        val at = spotsOf(page.filter { !lifted(it) }, gap)
         page.forEach { item ->
             if (lifted(item)) return@forEach
-            val i = BoardDragRules.slot(shown++, gap); val col = i % gridCols; val row = i / gridCols
+            val place = at[BoardDragRules.slot(shown++, if (gap < at.size) gap else -1)]; val col = place.col; val row = place.row
+            if (row >= gridRows) return@forEach                       // goes to the next page when the tile is dropped
             val placeX = dp(leafX + a.m + col * pitchX); val placeY = dp(a.top + row * pitch)
             val now = spot(item, placeX, placeY)
             val x = (now?.get(0) ?: placeX) + dx; val y = now?.get(1) ?: placeY
+            if (item is WidgetItem) {
+                val s = BoardFlow.Size(place.w, place.h); val w = widthOf(a, s); val h = dp(a.th + (s.h - 1) * a.pitch + a.label)
+                widgets?.put(item.id, x, y, w, h)
+                if (record) hits.add(Hit(RectF(x, y, x + w, y + h), item, null, {}))
+                return@forEach
+            }
             val tw0 = dp(a.t); val th0 = dp(a.th)
             // a big icon fills its place in the grid but never runs into its neighbour or over its own name
             val names = a.label > 0 && showLabels
@@ -988,6 +1052,7 @@ class BoardLauncherView(context: Context) : View(context) {
         when (item) {
             is AppItem -> tileFor(canvas, item.app, x, y, w, h)
             is FolderItem -> drawFolderTile(canvas, item, x, y, w, h)
+            is WidgetItem -> {}
         }
     }
 
@@ -1023,6 +1088,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun hasBadge(item: BoardItem): Boolean = badgesEnabled && when (item) {
         is AppItem -> BoardNotifications.has(item.app.pkg)
         is FolderItem -> item.apps.any { BoardNotifications.has(it.pkg) }
+        is WidgetItem -> false
     }
 
     /** Red square notification dot (no count), 2px black edge + inner highlight, top-right overhang. */
@@ -1041,6 +1107,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val tw = dp(a.t); val th = dp(a.th)
         val x = dragX - tw / 2; val y = dragY - th / 2
         val item = dragItem
+        if (item is WidgetItem) { val s = sizeOf(item); val w = widthOf(a, s); val h = dp(a.th + (s.h - 1) * a.pitch + a.label); widgets?.put(item.id, dragX - w / 2, dragY - h / 2, w, h, true); return }
         if (item != null && isPicked(item)) {
             val group = items.filter { isPicked(it) && it !== item }.take(3)
             group.reversed().forEachIndexed { i, g -> val o = dp(6) * (group.size - i); drawItemTile(canvas, g, x + o, y + o, tw * 1.05f, th * 1.05f) }

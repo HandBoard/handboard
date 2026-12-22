@@ -13,9 +13,10 @@ object BoardPageLayout {
     private const val HEAD = "p1"
 
     /** Pages from the saved list, brought in line with [order]: gone tokens are dropped, new ones follow their neighbour. Nothing is lost. */
-    fun pagesFromSaved(saved: String?, order: List<String>, perPage: Int): List<List<String>> {
+    fun pagesFromSaved(saved: String?, order: List<String>, perPage: Int): List<List<String>> = pagesFromSaved(saved, order, perPage) { it.size <= maxOf(1, perPage) }
+    fun pagesFromSaved(saved: String?, order: List<String>, perPage: Int, fits: (List<String>) -> Boolean): List<List<String>> {
         val lines = saved.orEmpty().split("\n")
-        if (lines[0] != HEAD || lines.size < 2) return cut(order, perPage)
+        if (lines[0] != HEAD || lines.size < 2) return fit(cut(order, perPage), fits)
         val left = HashMap<String, Int>()                        // two folders may share a name, so tokens are counted
         for (t in order) left[t] = (left[t] ?: 0) + 1
         val pages = lines.drop(1).map { line ->
@@ -33,20 +34,23 @@ object BoardPageLayout {
             }
             before = t
         }
-        return fit(pages, perPage)
+        return fit(pages, fits)
     }
 
     private fun cut(order: List<String>, perPage: Int): List<List<String>> =
         if (order.isEmpty()) listOf(emptyList()) else order.chunked(maxOf(1, perPage))
 
     /** No page holds more than [size]: what is too much goes to the next page, or to a new one when that is full. */
-    fun <T> fit(pages: List<List<T>>, size: Int): List<List<T>> {
-        val out = pages.map { it.toMutableList() }.toMutableList(); val max = maxOf(1, size); var i = 0
+    fun <T> fit(pages: List<List<T>>, size: Int): List<List<T>> = fit(pages) { it.size <= maxOf(1, size) }
+
+    /** The same with any rule for what a page holds. One tile alone always counts as fitting. */
+    fun <T> fit(pages: List<List<T>>, fits: (List<T>) -> Boolean): List<List<T>> {
+        val out = pages.map { it.toMutableList() }.toMutableList(); var i = 0
         while (i < out.size) {
-            if (out[i].size > max) {
-                val extra = out[i].subList(max, out[i].size).toList()
-                while (out[i].size > max) out[i].removeAt(out[i].size - 1)
-                if (i + 1 < out.size && out[i + 1].size + extra.size <= max) out[i + 1].addAll(0, extra) else out.add(i + 1, extra.toMutableList())
+            if (out[i].size > 1 && !fits(out[i])) {
+                val extra = ArrayList<T>()
+                while (out[i].size > 1 && !fits(out[i])) extra.add(0, out[i].removeAt(out[i].size - 1))
+                if (i + 1 < out.size && fits(extra + out[i + 1])) out[i + 1].addAll(0, extra) else out.add(i + 1, extra.toMutableList())
             }
             i++
         }
