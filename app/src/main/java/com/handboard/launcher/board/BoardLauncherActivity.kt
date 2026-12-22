@@ -56,6 +56,7 @@ class BoardLauncherActivity : Activity() {
         root = android.widget.FrameLayout(this)
         view = BoardLauncherView(this)
         root.addView(view)
+        BoardTileA11y.keepModal(root)
         index = BoardIndex(this, root)
         menu = BoardMenu(this, root)
         menu.onPin = { app -> pinApp(app) }

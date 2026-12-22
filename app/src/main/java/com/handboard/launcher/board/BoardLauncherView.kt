@@ -428,13 +428,19 @@ class BoardLauncherView(context: Context) : View(context) {
         h.item is FolderItem -> (h.item as FolderItem).let { f -> "Folder ${f.name}, ${f.apps.size} ${if (f.apps.size == 1) "app" else "apps"}" }
         else -> "Open app drawer"
     }
+    /** A window lies over the home: its tiles are no screen reader nodes until it closes. */
+    var covered = false
+        set(v) { if (field != v) { field = v; a11y.invalidateRoot() } }
+
     inner class BoardA11y : ExploreByTouchHelper(this) {
         override fun getVirtualViewAt(x: Float, y: Float): Int {
+            if (covered) return INVALID_ID
             if (toastFocus && toastAction.contains(x, y)) return UNDO_NODE
             val i = hits.indexOfFirst { it.rect.contains(x, y) }
             return if (i >= 0) i else INVALID_ID
         }
         override fun getVisibleVirtualViews(ids: MutableList<Int>) {
+            if (covered) return
             for (i in hits.indices) ids.add(i)
             if (toastFocus) ids.add(UNDO_NODE)     // after every tile, dock item and key: their ids and order stay
         }
@@ -970,7 +976,6 @@ class BoardLauncherView(context: Context) : View(context) {
             val p = Paint(); p.blendMode = android.graphics.BlendMode.DIFFERENCE; p.color = Color.WHITE; canvas.drawRect(x, y, x + w, y + h, p)
         } else { fill.shader = null; fill.color = Color.argb(70, 0, 0, 0); canvas.drawRect(x, y, x + w, y + h, fill) }
     }
-
     private fun drawDots(canvas: Canvas, a: BoardEngine.Layout) {
         if (screens <= 1) return
         val n = screens; val r = dp(3); val g = dp(10)

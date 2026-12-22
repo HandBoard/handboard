@@ -141,6 +141,10 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
         private var cols = 1
         private val hitRects = ArrayList<Pair<RectF, BoardApp>>()
+        private val a11y = BoardTileA11y(this, { hitRects }) { app -> onLaunch(app) }
+        init { androidx.core.view.ViewCompat.setAccessibilityDelegate(this, a11y) }
+        override fun dispatchHoverEvent(e: MotionEvent): Boolean = a11y.dispatchHoverEvent(e) || super.dispatchHoverEvent(e)
+        override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = a11y.dispatchKeyEvent(e) || super.dispatchKeyEvent(e)
 
         fun setApps(list: List<BoardApp>) { apps = list; shown = list; requestLayout(); invalidate() }
         fun filter(q: String) {
@@ -170,6 +174,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
                 }
                 hitRects.add(RectF(cx - cellW / 2, top, cx + cellW / 2, top + cellH) to app)
             }
+            a11y.drawn()
         }
 
         private fun ellipsize(s: String, maxW: Float): String {

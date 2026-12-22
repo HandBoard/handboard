@@ -103,6 +103,10 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
         private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
         private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
         private val hitRects = ArrayList<Pair<RectF, BoardApp>>()
+        private val a11y = BoardTileA11y(this, { hitRects }) { app -> onLaunch(app) }
+        init { androidx.core.view.ViewCompat.setAccessibilityDelegate(this, a11y) }
+        override fun dispatchHoverEvent(e: MotionEvent): Boolean = a11y.dispatchHoverEvent(e) || super.dispatchHoverEvent(e)
+        override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = a11y.dispatchKeyEvent(e) || super.dispatchKeyEvent(e)
         override fun onMeasure(w: Int, h: Int) {
             val rows = (folder.apps.size + cols - 1) / cols
             setMeasuredDimension(MeasureSpec.getSize(w), rows * cellH.toInt() + dp(12).toInt())
@@ -117,6 +121,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
                 c.drawText(app.label.take(12), cx, top + tile + dp(14), txt)
                 hitRects.add(RectF(cx - cellW / 2, top, cx + cellW / 2, top + cellH) to app)
             }
+            a11y.drawn()
         }
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_UP) hitRects.firstOrNull { it.first.contains(e.x, e.y) }?.let { onLaunch(it.second) }
