@@ -62,7 +62,7 @@ class BoardPreview(ctx: Context, private val kind: String) : View(ctx) {
         val labels = gb("labels", true)
         val shadow = gb("set:homeLabelShadow", true)
         val lines = gi("set:homeLabelLines", 2).coerceIn(1, 2)
-        val lc = runCatching { Color.parseColor(gs("set:homeLabelColor", "")) }.getOrDefault(BoardTheme.ink)
+        val lc = runCatching { Color.parseColor(gs("set:homeLabelColor", "")) }.getOrDefault(BoardKitArt.homeInk() ?: BoardTheme.ink)
         val scale = gi("set:homeIconSize", 100) / 100f
         val tw = dp(40) * scale
         val cols = names.size
@@ -77,7 +77,7 @@ class BoardPreview(ctx: Context, private val kind: String) : View(ctx) {
                 val lns = if (lines == 1) listOf(label) else label.split(" ").let { if (it.size > 1) listOf(it[0], it.drop(1).joinToString(" ")) else listOf(label) }
                 lns.take(lines).forEachIndexed { li, ln ->
                     val by = y + tw * 36f / 34f + dp(13) + li * dp(12)
-                    if (shadow) { txt.color = BoardTheme.halo; for (dx in -1..1) for (dy in -1..1) if (dx != 0 || dy != 0) c.drawText(ln, cx + dx, by + dy, txt) }
+                    if (shadow) { txt.color = BoardKitArt.homeHalo() ?: BoardTheme.halo; for (dx in -1..1) for (dy in -1..1) if (dx != 0 || dy != 0) c.drawText(ln, cx + dx, by + dy, txt) }
                     txt.color = lc; c.drawText(ln, cx, by, txt)
                 }
             }

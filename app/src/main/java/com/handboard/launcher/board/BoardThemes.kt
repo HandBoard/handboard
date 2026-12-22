@@ -138,16 +138,16 @@ object BoardThemes {
 
     val TealDesk = Def(
         "tealdesk", "Teal Desk",
-        paper = c(0xFFE0F2F1, 0xFF002B36), case = c(0xFFB2DFDB, 0xFF004D40), ink = c(0xFF004D40, 0xFFE0F2F1),
-        hi = c(0xFF80CBC4, 0xFF00796B), lo = c(0xFF4DB6AC, 0xFF00695C), halo = c(0xFFE0F2F1, 0xFF002B36),
-        rubric = c(0xFFD81B60, 0xFFFF8A80), field = c(0xFFFFFFFF, 0xFF003344), scrim = c(0xC8003344, 0xD0002B36),
-        railFill = 0xFFB2DFDB.toInt(), railHi = 0xFF80CBC4.toInt(), railLo = 0xFF4DB6AC.toInt(), railInk = 0xFF004D40.toInt(),
-        undoToastFill = 0xFFE0F2F1.toInt(), undoToastInk = 0xFF004D40.toInt(),
-        wallDay = arrayOf(rgb(0x00, 0x69, 0x5C), rgb(0x00, 0x89, 0x7B), rgb(0x00, 0xA5, 0x8F)),
-        wallNight = arrayOf(rgb(0x00, 0x2B, 0x36), rgb(0x00, 0x4D, 0x40), rgb(0x00, 0x69, 0x5C))
+        paper = c(0xFFD6D7D3, 0xFF2B3033), case = c(0xFFC8CAC5, 0xFF3A4145), ink = c(0xFF101414, 0xFFEDEFF0),
+        hi = c(0xFFFFFFFF, 0xFF6A757B), lo = c(0xFF5C6060, 0xFF9AA4A9), halo = c(0xFFD6D7D3, 0xFF14181A),
+        rubric = c(0xFFA3142E, 0xFFFF9A90), field = c(0xFFFFFFFF, 0xFF1B1F21), scrim = c(0xB0002B2B, 0xC8000000),
+        railFill = 0xFFC8CAC5.toInt(), railHi = 0xFFFFFFFF.toInt(), railLo = 0xFF7C807C.toInt(), railInk = 0xFF101414.toInt(),
+        undoToastFill = 0xFFD6D7D3.toInt(), undoToastInk = 0xFF101414.toInt(),
+        wallDay = arrayOf(rgb(0x00, 0x7C, 0x7C), rgb(0x00, 0x7C, 0x7C), rgb(0x00, 0x7C, 0x7C)),
+        wallNight = arrayOf(rgb(0x00, 0x3A, 0x3E), rgb(0x00, 0x3A, 0x3E), rgb(0x00, 0x3A, 0x3E))
     )
 
-    val builtIn = listOf(MAC, MIDNIGHT, PAPER, TERMINAL, BLUEPRINT, SUNSET, GRAPE, MONO, TealDesk, PINSTRIPE)
+    val builtIn = listOf(MAC, MIDNIGHT, PAPER, TERMINAL, BLUEPRINT, SUNSET, GRAPE, MONO, GREYBOX, TealDesk, PINSTRIPE)
     /** Every built-in theme. */
     val all: List<Def> get() = builtIn
     var active: Def = MAC

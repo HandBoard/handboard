@@ -40,7 +40,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         // hard offset drop shadow (no blur): black layer bottom-right, cream face top-left
         val shadow = GradientDrawable().apply { setColor(Color.BLACK) }
         val face = GradientDrawable().apply { setColor(paper); setStroke(dp(2), Color.BLACK) }
-        panel.background = android.graphics.drawable.LayerDrawable(arrayOf(shadow, face)).apply {
+        panel.background = BoardKitArt.window(d) ?: android.graphics.drawable.LayerDrawable(arrayOf(shadow, face)).apply {
             setLayerInset(0, dp(3), dp(3), 0, 0)
             setLayerInset(1, 0, 0, dp(3), dp(3))
         }

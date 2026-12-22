@@ -40,7 +40,7 @@ class BoardMargin(
         hide()
         val scrim = FrameLayout(act); scrim.setBackgroundColor(BoardTheme.scrim); scrim.setOnClickListener { hide() }
         val win = LinearLayout(act); win.orientation = LinearLayout.VERTICAL; win.setOnClickListener {}
-        win.background = android.graphics.drawable.LayerDrawable(arrayOf(
+        win.background = BoardKitArt.window(d) ?: android.graphics.drawable.LayerDrawable(arrayOf(
             android.graphics.drawable.GradientDrawable().apply { setColor(Color.BLACK) },
             android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dp(2).toInt(), Color.BLACK) }
         )).apply { setLayerInset(0, dp(3).toInt(), dp(3).toInt(), 0, 0); setLayerInset(1, 0, 0, dp(3).toInt(), dp(3).toInt()) }
@@ -63,7 +63,7 @@ class BoardMargin(
         val add = TextView(act).apply {
             text = "+  Add widget"; typeface = uiFont; textSize = 15f; setTextColor(BoardTheme.ink); gravity = Gravity.CENTER
             setPadding(0, dp(12).toInt(), 0, dp(12).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.case); setStroke(dp(2).toInt(), Color.BLACK) }
+            background = BoardKitArt.button(d, false) ?: android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.case); setStroke(dp(2).toInt(), Color.BLACK) }
             setOnClickListener { onAddWidget() }
         }
         win.addView(add, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -99,7 +99,7 @@ class BoardMargin(
             val label = runCatching { info.loadLabel(act.packageManager) }.getOrNull()?.toString() ?: "Widget"
             val card = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                background = android.graphics.drawable.LayerDrawable(arrayOf(
+                background = BoardKitArt.window(d) ?: android.graphics.drawable.LayerDrawable(arrayOf(
                     android.graphics.drawable.GradientDrawable().apply { setColor(Color.BLACK) },
                     android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dp(2).toInt(), Color.BLACK) }
                 )).apply { setLayerInset(0, dp(3).toInt(), dp(3).toInt(), 0, 0); setLayerInset(1, 0, 0, dp(3).toInt(), dp(3).toInt()) }
@@ -132,6 +132,8 @@ class BoardMargin(
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
+            tp.textSize = dp(13)
+            if (BoardKitArt.titleBar(c, w, h, d, title, tp, closeRect)) return
             p.style = Paint.Style.FILL; p.color = BoardTheme.case; c.drawRect(0f, 0f, w, h, p)
             p.color = Color.BLACK; p.strokeWidth = 1f; c.drawLine(0f, h - .5f, w, h - .5f, p)
             val s = dp(14); val cy = (h - s) / 2; closeRect.set(dp(10), cy, dp(10) + s, cy + s)

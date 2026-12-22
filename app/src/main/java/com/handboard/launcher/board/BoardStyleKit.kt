@@ -10,13 +10,16 @@ enum class KitTitleBar { CURRENT, STRIPED }
 enum class KitButton { CURRENT, SQUARE }
 
 /** How raised edges and shine are drawn. */
-enum class KitBevel { CURRENT, NONE, GLOSS }
+enum class KitBevel { CURRENT, NONE, GLOSS, RAISED }
 
 /** How the wallpaper is drawn. */
 enum class KitWallpaper { CURRENT, CHECKER }
 
 /** How app icons are drawn. */
 enum class KitIcon { CURRENT, DITHER_1BIT }
+
+/** How a kit is drawn as a whole: today's drawing, hard black frames, raised 3D edges, or glossy and rounded. */
+enum class KitLook { CURRENT, HARD, RAISED, GLOSS }
 
 /** One palette, ARGB ints. shade is for dither patterns only, never for text. */
 data class KitPalette(
@@ -52,6 +55,9 @@ object BoardStyleKits {
 
     /** Id of the Pinstripe kit. */
     const val PINSTRIPE_ID = "pinstripe"
+
+    /** Id of the Teal Desk kit. */
+    const val TEAL_DESK_ID = "tealdesk"
 
     /** The kit of every theme that has none: the drawing the app has today. */
     val DEFAULT = BoardStyleKit(
@@ -90,8 +96,31 @@ object BoardStyleKits {
         KitBevel.GLOSS, KitWallpaper.CHECKER, KitIcon.DITHER_1BIT
     )
 
+    /** Teal desk kit: raised and sunken edges, the Teal Desk theme's own colours by day and by night. */
+    val TEAL_DESK = BoardStyleKit(
+        TEAL_DESK_ID, "Teal Desk",
+        KitPalette(
+            0xFFD6D7D3.toInt(), 0xFF101414.toInt(), 0xFFA9ABA6.toInt(),
+            0xFF4A4E4E.toInt(), 0xFFC8CAC5.toInt(), 0xFF101414.toInt()
+        ),
+        KitPalette(
+            0xFF2B3033.toInt(), 0xFFEDEFF0.toInt(), 0xFF4A5358.toInt(),
+            0xFFB4BCC0.toInt(), 0xFF3A4145.toInt(), 0xFFEDEFF0.toInt()
+        ),
+        KitFrame.FRAMED, KitTitleBar.CURRENT, KitButton.CURRENT,
+        KitBevel.RAISED, KitWallpaper.CURRENT, KitIcon.CURRENT
+    )
+
+    /** Which drawing a kit gets (BoardKitArt). Its edges decide; a framed kit without raised edges or shine is drawn hard. */
+    fun lookOf(kit: BoardStyleKit): KitLook = when {
+        kit.bevel == KitBevel.RAISED -> KitLook.RAISED
+        kit.bevel == KitBevel.GLOSS -> KitLook.GLOSS
+        kit.frame == KitFrame.FRAMED -> KitLook.HARD
+        else -> KitLook.CURRENT
+    }
+
     /** The registered kits (DEFAULT is not listed). */
-    val all: List<BoardStyleKit> = listOf(GREYBOX, PINSTRIPE)
+    val all: List<BoardStyleKit> = listOf(GREYBOX, PINSTRIPE, TEAL_DESK)
 
     /** The kit of a theme by its display name; any other name gives DEFAULT. */
     fun forTheme(name: String): BoardStyleKit = all.firstOrNull { it.name == name } ?: DEFAULT

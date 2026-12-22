@@ -48,7 +48,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
         val win = LinearLayout(act)
         win.orientation = LinearLayout.VERTICAL
-        win.background = rect(paper, dp(2))
+        win.background = BoardKitArt.window(d, room = 0f) ?: rect(paper, dp(2))
         win.setOnClickListener { } // swallow
         val lp = FrameLayout.LayoutParams((root.width * 0.84f).toInt().coerceAtLeast(dp(360).toInt()),
             (root.height * 0.86f).toInt())
@@ -107,6 +107,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
+            tp.textSize = dp(13)
+            if (BoardKitArt.titleBar(c, w, h, d, this@BoardIndex.title, tp, closeRect)) return
             p.style = Paint.Style.FILL; p.color = case; c.drawRect(0f, 0f, w, h, p)
             p.color = Color.BLACK; p.strokeWidth = 1f; c.drawLine(0f, h - .5f, w, h - .5f, p)
             val s = dp(14); val cy = (h - s) / 2

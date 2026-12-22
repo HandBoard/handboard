@@ -573,18 +573,18 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         searchField = f
         wrap.addView(f, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(36)))
         wrap.addView(ImageView(act).apply { setImageBitmap(BoardArt.glyphBitmap("magnifying-glass", dpi(18).toInt().coerceAtLeast(10), BoardTheme.ink)) },
-            FrameLayout.LayoutParams(dpi(18), dpi(18)).apply { gravity = Gravity.CENTER_VERTICAL; leftMargin = dpi(26); topMargin = dpi(2) })
+            FrameLayout.LayoutParams(dpi(18), dpi(18)).apply { gravity = Gravity.CENTER_VERTICAL; leftMargin = dpi(10) })
         return wrap
     }
 
     // ================= primitives =================
-    private fun windowBg() = LayerDrawable(arrayOf(
+    private fun windowBg() = BoardKitArt.window(d) ?: LayerDrawable(arrayOf(
         GradientDrawable().apply { setColor(Color.BLACK) },
         GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dpi(2), Color.BLACK) }
     )).apply { setLayerInset(0, dpi(3), dpi(3), 0, 0); setLayerInset(1, 0, 0, dpi(3), dpi(3)) }
 
     /** a group card: paper fill + black border + a hard offset shadow. */
-    private fun cardBg() = LayerDrawable(arrayOf(
+    private fun cardBg() = BoardKitArt.window(d, room = 2f) ?: LayerDrawable(arrayOf(
         GradientDrawable().apply { setColor(Color.BLACK) },
         GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dpi(2), Color.BLACK) }
     )).apply { setLayerInset(0, dpi(2), dpi(2), 0, 0); setLayerInset(1, 0, 0, dpi(2), dpi(2)) }
@@ -610,7 +610,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun stepBtn(s: String) = tv(s, 18f, BoardTheme.ink).apply {
         gravity = Gravity.CENTER; minWidth = dpi(40); minimumHeight = dpi(40)
         setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
-        background = GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
+        background = BoardKitArt.button(d, false) ?: GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
     }
 
     private fun navRow(label: String, onClick: () -> Unit) = rowBase().apply {
@@ -700,6 +700,8 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
+            tp.textSize = dp(12)
+            if (BoardKitArt.titleBar(c, w, h, d, title, tp, closeRect)) return
             p.style = Paint.Style.FILL; p.color = BoardTheme.case; c.drawRect(0f, 0f, w, h, p)
             p.color = Color.BLACK; p.strokeWidth = 2f; c.drawLine(0f, h - 1f, w, h - 1f, p)
             val s = dp(13); val cy = (h - s) / 2; closeRect.set(dp(10), cy, dp(10) + s, cy + s)

@@ -45,7 +45,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
         val lp = FrameLayout.LayoutParams(dp(96).toInt() * cols + dp(24).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.gravity = Gravity.CENTER
         win.layoutParams = lp
-        win.background = android.graphics.drawable.LayerDrawable(arrayOf(
+        win.background = BoardKitArt.window(d) ?: android.graphics.drawable.LayerDrawable(arrayOf(
             android.graphics.drawable.GradientDrawable().apply { setColor(Color.BLACK) },
             android.graphics.drawable.GradientDrawable().apply { setColor(BoardTheme.paper); setStroke(dp(2).toInt(), Color.BLACK) }
         )).apply { setLayerInset(0, dp(3).toInt(), dp(3).toInt(), 0, 0); setLayerInset(1, 0, 0, dp(3).toInt(), dp(3).toInt()) }
@@ -76,6 +76,8 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
+            tp.textSize = dp(13)
+            if (BoardKitArt.titleBar(c, w, h, d, title, tp, closeRect)) return
             p.style = Paint.Style.FILL; p.color = case; c.drawRect(0f, 0f, w, h, p)
             p.color = Color.BLACK; p.strokeWidth = 1f; c.drawLine(0f, h - .5f, w, h - .5f, p)
             val s = dp(14); val cy = (h - s) / 2

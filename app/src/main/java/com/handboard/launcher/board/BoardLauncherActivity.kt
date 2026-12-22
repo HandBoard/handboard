@@ -191,6 +191,8 @@ class BoardLauncherActivity : Activity() {
     }.getOrDefault(0L)
 
     private fun syncPosture() {
+        val palette = BoardStyleKits.forTheme(BoardThemes.active.id).palette(false)
+        if (palette == null || contrastRatio(palette.paper, palette.ink) < 4.5) return
         val posture = BoardPostureState.postureFor(resources.configuration.smallestScreenWidthDp, false)
         val saved = BoardPostureState.PostureType.values().associate { BoardPostureState.keyFor(it) to prefs.getString(BoardPostureState.keyFor(it), null) }
         val last = BoardPostureState.parsePosture(prefs.getString(BoardPostureState.LAST_KEY, null))

@@ -787,11 +787,15 @@ class BoardLauncherView(context: Context) : View(context) {
         val px = dp(x); val py = dp(y); val pw = dp(88); val ph = dp(len)
         railRect.set(px, py, px + pw, py + ph)
         if (BoardDockLook.barVisible(dockBgOn, pickedUp)) {
-            fill.shader = null; fill.color = line; canvas.drawRect(px + 3 * px1, py + 3 * px1, px + pw + 3 * px1, py + ph + 3 * px1, fill)
+            fill.shader = null; fill.color = line
+            // a style kit paints its own panel; the built-in bar is drawn only when no kit did
+            if (!BoardKitArt.panel(canvas, px, py, px + pw, py + ph, density, BoardTheme.railFill)) {
+            canvas.drawRect(px + 3 * px1, py + 3 * px1, px + pw + 3 * px1, py + ph + 3 * px1, fill)
             fill.color = BoardTheme.railFill; canvas.drawRect(px, py, px + pw, py + ph, fill)
             fill.color = BoardTheme.railHi; canvas.drawRect(px + px1, py + px1, px + pw - px1, py + 2 * px1, fill); canvas.drawRect(px + px1, py + px1, px + 2 * px1, py + ph - px1, fill)
             fill.color = BoardTheme.railLo; canvas.drawRect(px + px1, py + ph - 2 * px1, px + pw - px1, py + ph - px1, fill); canvas.drawRect(px + pw - 2 * px1, py + px1, px + pw - px1, py + ph - px1, fill)
             stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(px + px1 / 2, py + px1 / 2, px + pw - px1 / 2, py + ph - px1 / 2, stroke)
+            }
         }
         val tileX = x + (88 - tileW) / 2f
         show.forEachIndexed { i, app ->
@@ -836,11 +840,15 @@ class BoardLauncherView(context: Context) : View(context) {
         // bar: hard shadow + cream fill + bevel + black edge (mirrors the rail)
         val bx = dp(barX); val by = dp(barY); val bw = dp(barW); val bh = dp(barH)
         if (BoardDockLook.barVisible(dockBgOn, pickedUp)) {
-            fill.shader = null; fill.color = line; canvas.drawRect(bx + 3 * px1, by + 3 * px1, bx + bw + 3 * px1, by + bh + 3 * px1, fill)
+            fill.shader = null; fill.color = line
+            // a style kit paints its own panel; the built-in bar is drawn only when no kit did
+            if (!BoardKitArt.panel(canvas, bx, by, bx + bw, by + bh, density, BoardTheme.railFill)) {
+            canvas.drawRect(bx + 3 * px1, by + 3 * px1, bx + bw + 3 * px1, by + bh + 3 * px1, fill)
             fill.color = BoardTheme.railFill; canvas.drawRect(bx, by, bx + bw, by + bh, fill)
             fill.color = BoardTheme.railHi; canvas.drawRect(bx + px1, by + px1, bx + bw - px1, by + 2 * px1, fill); canvas.drawRect(bx + px1, by + px1, bx + 2 * px1, by + bh - px1, fill)
             fill.color = BoardTheme.railLo; canvas.drawRect(bx + px1, by + bh - 2 * px1, bx + bw - px1, by + bh - px1, fill); canvas.drawRect(bx + bw - 2 * px1, by + px1, bx + bw - px1, by + bh - px1, fill)
             stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(bx + px1 / 2, by + px1 / 2, bx + bw - px1 / 2, by + bh - px1 / 2, stroke)
+            }
         }
         show.forEachIndexed { i, app ->
             val tx = dp(innerX + xs[i]); val tyy = dp(ty)
@@ -864,7 +872,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
         txt.textAlign = Paint.Align.CENTER; txt.textSize = dp(12) * fontScale * labelScale
-        val tint = if (labelColorOverride != 0) labelColorOverride else ink
+        val tint = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale
             if (labelBg != "None") {
@@ -879,7 +887,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 else canvas.drawRect(l, tp2, r, bt, stroke)
             }
             if (labelShadow && labelBg == "None") {
-                txt.color = halo
+                txt.color = BoardKitArt.homeHalo() ?: halo
                 for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
             }
             txt.color = tint; canvas.drawText(ln, cx, baseline, txt)
