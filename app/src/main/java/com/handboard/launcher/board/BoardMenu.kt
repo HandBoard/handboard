@@ -31,6 +31,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
     var onRename: (BoardApp) -> Unit = {}
     var onHide: (BoardApp) -> Unit = {}
     var onSelect: (BoardApp) -> Unit = {}
+    var onChangeIcon: (BoardApp) -> Unit = {}
 
     /** [own] are extra rows of the place the menu was opened from. */
     fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList(), own: List<Pair<String, () -> Unit>> = emptyList()) {
@@ -82,6 +83,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         row("Pin to dock") { onPin(app) }
         row("Select several") { onSelect(app) }
         row("Rename") { onRename(app) }
+        row("Change icon") { onChangeIcon(app) }
         own.forEach { (label, go) -> row(label) { go() } }
         row("Hide app") { onHide(app) }
         row("App info") {

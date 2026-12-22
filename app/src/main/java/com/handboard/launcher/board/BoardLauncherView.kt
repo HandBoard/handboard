@@ -112,6 +112,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var iconPackSaved = ""                // Icon pack (Settings, Icons)
     var onIconPack: (() -> Unit)? = null          // called when the chosen pack changes
 
+    private var wallShown = ""
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
         labelShadow = p.getBoolean("set:homeLabelShadow", true)
@@ -133,7 +134,9 @@ class BoardLauncherView(context: Context) : View(context) {
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
         val kit = BoardStyleKits.forTheme(BoardThemes.active.name)
         val night = BoardTheme.night
-        BoardKitWallpaper.select(kit, night, false)
+        // the wallpaper is built again only when it changes: a slider calls this many times a second
+        val wall = kit.id + night
+        if (wall != wallShown) { wallShown = wall; BoardKitWallpaper.select(kit, night, false) }
         BoardKitWallpaper.prepare(width, height)
     }
 
@@ -804,7 +807,10 @@ class BoardLauncherView(context: Context) : View(context) {
             val col = i % 4; val row = i / 4
             val x = dp(leafX + a.m + col * pitchX) + dx; val y = dp(a.top + row * pitch)
             val tw0 = dp(a.t); val th0 = dp(a.th)
-            val tw = tw0 * iconScale; val th = th0 * iconScale
+            // a big icon fills its place in the grid but never runs into its neighbour or over its own name
+            val names = a.label > 0 && showLabels
+            val fit = BoardLiveSize.scale(iconScale, a.t.toFloat(), a.th.toFloat(), a.pitchX.toFloat(), a.pitch.toFloat(), if (names) 24f else 4f)
+            val tw = tw0 * fit; val th = th0 * fit
             val txx = x + (tw0 - tw) / 2f; val tyy = y + (th0 - th) / 2f
             val settling = item === tidyItem
             if (settling) {
@@ -829,7 +835,7 @@ class BoardLauncherView(context: Context) : View(context) {
             if (dropTarget != null && abs(dropTarget!!.left - rect.left) < 1f && abs(dropTarget!!.top - rect.top) < 1f) {
                 stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw0 + dp(2), y + th0 + dp(2), stroke)
             }
-            if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, y + th0 + dp(7), dp(a.pitchX - 6))
+            if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, maxOf(y + th0, tyy + th) + dp(7), dp(a.pitchX - 6))
             if (edit.isActive) drawPickMark(canvas, item, txx, tyy, tw, th)
             else if (hasBadge(item)) drawBadge(canvas, txx + tw, tyy)
             if (record) hits.add(Hit(rect, item, (item as? AppItem)?.app, {}))

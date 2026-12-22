@@ -202,7 +202,8 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         if (query.isNotEmpty()) { buildSearchResults(); return }
         sbody.addView(boardCard())
         for (sec in 0..3) {
-            val rows = CATMETA.filter { it.sec == sec }
+            val rows = CATMETA.filter { it.sec == sec && hasRows(it.name) }
+            if (rows.isEmpty()) continue
             val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
             rows.forEachIndexed { i, m ->
                 if (i > 0) card.addView(dots())
@@ -214,7 +215,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
 
     private fun buildSearchResults() {
         val q = query.lowercase()
-        val hits = CATMETA.flatMap { m -> augmentedRows(m.name).map { m to it } }
+        val hits = CATMETA.filter { hasRows(it.name) }.flatMap { m -> augmentedRows(m.name).map { m to it } }
             .filter { (_, r) -> r.label.lowercase().contains(q) || r.path.any { it.lowercase().contains(q) } }
             .take(60)
         if (hits.isEmpty()) { sbody.addView(muted("No settings match.")); return }
@@ -372,8 +373,10 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         if (cat == "App drawer")
             base.add(BoardSettingsSpec.Row(listOf("App drawer", "Hide apps", "Hidden apps"), "action", "manageHidden",
                 "Manage hidden apps (${hiddenCount()})", null))
-        return base
+        return base.filter { BoardLive.shown(it.type, it.key, it.type == "action" && actionFor(it) != null) }
     }
+    /** A page without a working setting is not listed. */
+    private fun hasRows(cat: String) = augmentedRows(cat).any { it.type != "info" } || cat == "About"
 
     // ================= value storage (with live bridges) =================
     private fun pkey(k: String) = "set:$k"
@@ -446,6 +449,13 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         return row
     }
 
+    /** Lets the real home screen show through while a size or strength is being dragged. */
+    private fun peek(on: Boolean) {
+        val o = overlay ?: return
+        o.animate().cancel()
+        if (reduceMotion()) o.alpha = if (on) PEEK_ALPHA else 1f else o.animate().alpha(if (on) PEEK_ALPHA else 1f).setDuration(if (on) 140 else 220).start()
+    }
+
     private fun stepperRow(r: BoardSettingsSpec.Row): View {
         val row = rowBase(); var v = readInt(r).coerceIn(r.min, r.max)
         row.addView(tv(r.label, 14f, BoardTheme.ink), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -467,7 +477,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         var v = readInt(r).coerceIn(r.min, r.max)
         val valTv = tv("$v${r.unit}", 13f, BoardTheme.lo); top.addView(valTv)
         wrap.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        wrap.addView(Slider(act, r.min, r.max, v, "${r.label}${if (r.unit.isNotEmpty()) "" else ""}") { nv -> v = nv; valTv.text = "$v${r.unit}"; writeInt(r, v) },
+        wrap.addView(Slider(act, r.min, r.max, v, r.label, { on -> if (r.key in BoardLive.PEEK) peek(on) }) { nv -> v = nv; valTv.text = "$v${r.unit}"; writeInt(r, v) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(28)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
         return wrap
     }
@@ -670,7 +680,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
 
     // ================= slider =================
     @SuppressLint("ViewConstructor")
-    inner class Slider(ctx: android.content.Context, val lo: Int, val hi: Int, start: Int, val a11yLabel: String = "", val onChange: (Int) -> Unit) : View(ctx) {
+    inner class Slider(ctx: android.content.Context, val lo: Int, val hi: Int, start: Int, val a11yLabel: String = "", val onDrag: (Boolean) -> Unit = {}, val onChange: (Int) -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private var value = start
         init { isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; updateDesc() }
@@ -711,10 +721,12 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                     val frac = ((e.x - dp(8)) / (width - dp(16))).coerceIn(0f, 1f)
-                    val nv = Math.round(lo + frac * (hi - lo)); if (nv != value) { value = nv; invalidate() }
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) onDrag(true)
+                    // every step takes effect at once, not only when the finger is lifted
+                    val nv = Math.round(lo + frac * (hi - lo)); if (nv != value) { value = nv; invalidate(); onChange(value); updateDesc() }
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
-                MotionEvent.ACTION_UP -> onChange(value)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onDrag(false)
             }
             return true
         }
@@ -746,4 +758,6 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             if (e.actionMasked == MotionEvent.ACTION_UP && closeRect.contains(e.x, e.y)) onClose(); return true
         }
     }
+
+    private companion object { const val PEEK_ALPHA = 0.14f }
 }

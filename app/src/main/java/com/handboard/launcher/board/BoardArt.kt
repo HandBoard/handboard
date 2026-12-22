@@ -338,14 +338,23 @@ object BoardArt {
     /** Draw an app's tile (known glyph or quantised real icon) at a rect — used by the Index. */
     private val packDst = RectF()
 
+    /** One drawn icon with the icon treatment of the theme. */
+    fun drawGlyphTile(canvas: Canvas, name: String, left: Float, top: Float, w: Float, h: Float) {
+        TILE_PAINT.colorFilter = BoardKitArt.tileFilter()
+        drawTile(canvas, name, left, top, w, h)
+        TILE_PAINT.colorFilter = null
+        BoardKitArt.tileShine(canvas, left, top, w, h)
+    }
+
     fun drawApp(canvas: Canvas, label: String, pkg: String, icon: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
-        val packIcon = BoardIconPacks.iconFor(pkg)
+        val own = BoardIconOverride.chosen(pkg)
+        val packIcon = if (own == null) BoardIconPacks.iconFor(pkg) else null
         if (packIcon != null) {
             packDst.set(left, top, left + w, top + h)
             canvas.drawBitmap(packIcon, null, packDst, TILE_PAINT)
             return
         }
-        val g = knownGlyph(label)
+        val g = own ?: knownGlyph(label)
         TILE_PAINT.colorFilter = BoardKitArt.tileFilter()          // the style kit's icon treatment; null for the older themes
         if (g != null) drawTile(canvas, g, left, top, w, h)
         else drawRealTile(canvas, pkg, icon, left, top, w, h)

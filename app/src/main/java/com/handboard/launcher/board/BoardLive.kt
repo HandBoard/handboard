@@ -1,0 +1,27 @@
+package com.handboard.launcher.board
+
+/**
+ * The settings that really do something. A row whose key is not here is not shown: a choice that is saved and then ignored is worse than none.
+ * BoardLiveTest reads the source and fails when a key is listed that nothing outside Settings uses.
+ */
+object BoardLive {
+    /** Read by the home screen, dock, drawer or launcher under set:<key>. */
+    val KEYS = setOf(
+        "lock", "wpDim", "wpDimAmt", "homeIconSize", "homeLabelSize", "homeLabelLines", "homeLabelColor", "homeLabelShadow", "homeLabelBg",
+        "iconPack", "dockIconSize", "dockBgOn", "drSort", "still", "haptics", "gSwUp", "gSwDown", "gSw2Up", "gSw2Down", "gPinchIn", "gPinchOut",
+        "gDouble", "badgeColor", "badgePos", "badgeSize"
+    )
+
+    /** Handled by the launcher itself, not through a set: key. */
+    val OWN = setOf("night", "theme", "uiFont", "names", "badgesOn", "badgeStyle", "manageHidden", "homePages", "editHome")
+
+    /** Settings turns see-through while one of these is dragged, so the real home screen shows the change. */
+    val PEEK = setOf("wpDimAmt", "homeIconSize", "dockIconSize", "badgeSize")
+
+    /** Shown: information, actions that lead somewhere, and choices that take effect. */
+    fun shown(type: String, key: String?, hasAction: Boolean): Boolean = when (type) {
+        "info" -> true
+        "action" -> hasAction
+        else -> key in KEYS || key in OWN
+    }
+}

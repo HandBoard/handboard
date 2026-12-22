@@ -48,6 +48,7 @@ class BoardLauncherActivity : Activity() {
     private val pages = BoardPageManager()
     private lateinit var pagesWindow: BoardPagesWindow
     private lateinit var editBar: BoardEditBar
+    private lateinit var iconPicker: BoardIconPicker
     private var shownDefault = false                                  // the first load opens on the default page
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,6 +84,15 @@ class BoardLauncherActivity : Activity() {
         }
         editBar = BoardEditBar(this, root)
         view.onEditChanged = { showEditBar() }
+        iconPicker = BoardIconPicker(this, root)
+        BoardIconOverride.load(prefs.getString(BoardIconOverride.KEY, null), BoardArtData.APPS.keys)
+        menu.onChangeIcon = { app ->
+            iconPicker.show(app.label, BoardIconOverride.chosen(app.pkg)) { icon ->
+                prefs.edit().putString(BoardIconOverride.KEY, BoardIconOverride.changed(prefs.getString(BoardIconOverride.KEY, null), app.pkg, icon)).apply()
+                BoardIconOverride.load(prefs.getString(BoardIconOverride.KEY, null), BoardArtData.APPS.keys)
+                view.invalidate(); if (index.isOpen) { index.hide(); index.show(allApps) }
+            }
+        }
         menu.onSelect = { app -> index.hide(); startEdit(app) }
         view.onDropOnApp = { app -> reopenTidied(app) }
 
@@ -113,7 +123,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { key -> BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps() }
+        settings.onApply = { key -> if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -127,7 +137,7 @@ class BoardLauncherActivity : Activity() {
         view.onAz = { index.show(allApps) }
         view.onGesture = { g -> runGesture(g) }
         index.shortcuts = { allApps.flatMap { app -> shortcutsFor(app.pkg).map { (label, go) -> BoardIndex.Extra(label, app.label, go) } } }
-        index.settingsRows = { BoardSettingsSpec.ROWS.filter { it.type != "info" }.map { r -> BoardIndex.Extra(r.label, r.path.first()) { settings.openAt(r) } } }
+        index.settingsRows = { BoardSettingsSpec.ROWS.filter { it.type != "info" && it.type != "action" && BoardLive.shown(it.type, it.key, false) }.map { r -> BoardIndex.Extra(r.label, r.path.first()) { settings.openAt(r) } } }
         index.categoryOf = { app -> categoryOf(app.pkg) }
         index.onHold = { app, x, y ->
             menu.show(app, x, y, shortcutsFor(app.pkg), listOf("Change category" to {
@@ -859,15 +869,16 @@ class BoardLauncherActivity : Activity() {
         super.onNewIntent(intent)
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
         // Home pressed: close whatever is open; with nothing open, turn to the default page
-        val open = pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
+        val open = iconPicker.isOpen || pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
         if (endEdit()) return
-        if (open) { pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
+        if (open) { iconPicker.hide(); pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
     }
 
     @Deprecated("home stays put")
     override fun onBackPressed() {
         when {
             menu.isOpen -> menu.hide()
+            iconPicker.isOpen -> iconPicker.hide()
             pagesWindow.isOpen -> pagesWindow.hide()
             view.edit.isActive -> endEdit()
             settings.isOpen -> settings.hide()
