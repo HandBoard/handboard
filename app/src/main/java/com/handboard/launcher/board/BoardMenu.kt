@@ -91,11 +91,15 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         }
 
         val pw = dp(240)
-        val lp = FrameLayout.LayoutParams(pw, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.leftMargin = x.toInt().coerceIn(dp(8), root.width - pw - dp(8))
-        lp.topMargin = y.toInt().coerceIn(dp(8), root.height - dp(200))
-        panel.layoutParams = lp
-        scrim.addView(panel)
+        // measured first, then placed: next to the finger, moved only as far as needed to be all on screen; a long menu scrolls
+        val scroll = android.widget.ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(panel) }
+        val edge = dp(8); val maxH = root.height - 2 * edge
+        scroll.measure(View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+        val ph = scroll.measuredHeight
+        val lp = FrameLayout.LayoutParams(pw, ph)
+        lp.leftMargin = BoardMenuFit.left(x.toInt(), pw, root.width, edge)
+        lp.topMargin = BoardMenuFit.top(y.toInt(), ph, root.height, edge)
+        scrim.addView(scroll, lp)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = scrim
     }
