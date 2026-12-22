@@ -56,6 +56,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onBadges: () -> Unit = {}
     var onHiddenApps: () -> Unit = {}
     var onPages: () -> Unit = {}
+    var onEditHome: () -> Unit = {}
     var hiddenCount: () -> Int = { 0 }
     var getBadgesOn: () -> Boolean = { true }
     var setBadgesOn: (Boolean) -> Unit = {}
@@ -490,6 +491,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val l = r.label.lowercase()
         return when {
             r.key == BoardPageLayout.ROW_KEY -> ({ onPages() })
+            r.key == "editHome" -> ({ hide(); onEditHome() })
             r.key == "manageHidden" -> ({ onHiddenApps(); hide() })
             l.contains("wallpaper") -> ({ runCatching { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }; Unit })
             l.contains("grant") || l.contains("notification access") -> ({ onBadges() })

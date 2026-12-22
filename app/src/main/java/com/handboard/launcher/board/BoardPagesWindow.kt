@@ -50,7 +50,7 @@ class BoardPagesWindow(private val act: Activity, private val root: FrameLayout)
         win.addView(head)
         val list = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         win.addView(ScrollView(act).apply { addView(list) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        val foot = FlowRow()
+        val foot = BoardFlowRow(act)
         win.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         var undo = false
         fun fill() {
@@ -60,7 +60,7 @@ class BoardPagesWindow(private val act: Activity, private val root: FrameLayout)
                 val card = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = BoardKitArt.window(d, room = 2f) ?: plain(BoardTheme.paper, 2); setPadding(dpi(12), dpi(8), dpi(10), dpi(8)) }
                 val count = when (p.apps) { 0 -> "empty"; 1 -> "1 tile"; else -> "${p.apps} tiles" }
                 card.addView(text(BoardPageLayout.rowLabel(i) + " · " + count + if (p.isDefault) " · default" else "", 15f))
-                val row = FlowRow()
+                val row = BoardFlowRow(act)
                 if (i > 0) row.addView(button("Move up") { undo = false; owner.move(i, i - 1); fill() })
                 if (i < pages.size - 1) row.addView(button("Move down") { undo = false; owner.move(i, i + 1); fill() })
                 if (!p.isDefault) row.addView(button("Set as default") { owner.setDefault(i); fill() })
@@ -92,27 +92,5 @@ class BoardPagesWindow(private val act: Activity, private val root: FrameLayout)
         setTextColor(BoardKitArt.buttonInk(strong) ?: if (strong) BoardTheme.paper else BoardTheme.ink)
         background = BoardKitArt.button(d, strong) ?: GradientDrawable().apply { setColor(if (strong) BoardTheme.ink else BoardTheme.case); setStroke(dpi(2), Color.BLACK) }
         setOnClickListener { onClick() }
-    }
-
-    /** Buttons side by side, wrapped to the next line when large text needs the room. */
-    private inner class FlowRow : ViewGroup(act) {
-        private val gap = dpi(8)
-        override fun onMeasure(ws: Int, hs: Int) {
-            val w = MeasureSpec.getSize(ws); var x = 0; var y = gap; var line = 0
-            for (i in 0 until childCount) {
-                val c = getChildAt(i); c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
-                if (x > 0 && x + c.measuredWidth > w) { x = 0; y += line + gap; line = 0 }
-                x += c.measuredWidth + gap; line = maxOf(line, c.measuredHeight)
-            }
-            setMeasuredDimension(w, y + line)
-        }
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-            var x = 0; var y = gap; var line = 0
-            for (i in 0 until childCount) {
-                val c = getChildAt(i)
-                if (x > 0 && x + c.measuredWidth > r - l) { x = 0; y += line + gap; line = 0 }
-                c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight); x += c.measuredWidth + gap; line = maxOf(line, c.measuredHeight)
-            }
-        }
     }
 }

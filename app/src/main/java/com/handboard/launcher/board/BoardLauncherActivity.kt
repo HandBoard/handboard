@@ -47,6 +47,7 @@ class BoardLauncherActivity : Activity() {
     private var pendingWidgetId = -1
     private val pages = BoardPageManager()
     private lateinit var pagesWindow: BoardPagesWindow
+    private lateinit var editBar: BoardEditBar
     private var shownDefault = false                                  // the first load opens on the default page
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,7 +77,13 @@ class BoardLauncherActivity : Activity() {
             if (barText.isNotEmpty() && (r - l != or - ol || b - t != ob - ot)) view.post { if (undoBar.isOpen) showTidyBar(barText) }
         }
         view.onLayoutWillChange = { undoSnapshot = snapshotLayout() }
-        view.onLayoutChanged = { saveFolders(); showUndo(); keepSnackVisible() }
+        view.onLayoutChanged = {
+            saveFolders()
+            if (view.edit.isActive) { undoSnapshot?.let { view.edit.recordMove(listOf(it), listOf(snapshotLayout())) }; showEditBar() } else { showUndo(); keepSnackVisible() }
+        }
+        editBar = BoardEditBar(this, root)
+        view.onEditChanged = { showEditBar() }
+        menu.onSelect = { app -> startEdit(app) }
         view.onDropOnApp = { app -> reopenTidied(app) }
 
         settings = BoardSettings(this, root)
@@ -94,6 +101,7 @@ class BoardLauncherActivity : Activity() {
         settings.setBadgesOn = { on -> prefs.edit().putBoolean("badges", on).apply(); view.badgesEnabled = on; view.invalidate() }
         settings.hiddenCount = { hiddenApps.size }
         pagesWindow = BoardPagesWindow(this, root)
+        settings.onEditHome = { startEdit(null) }
         settings.onPages = { pagesWindow.open(pageOwner) }
         settings.onHiddenApps = { index.show(hiddenApps, "Hidden Apps") { app -> setHidden(app.pkg, false); loadApps() } }
         BoardNotifications.onChange = { runOnUiThread { view.invalidate() } }
@@ -612,6 +620,17 @@ class BoardLauncherActivity : Activity() {
         .put("pages", prefs.getString(BoardPageLayout.SAVED_KEY, ""))
         .put("pins", prefs.getString("pins", "")).toString()
 
+    /** Puts back a home layout taken with [snapshotLayout]. */
+    private fun applySnapshot(s: String) {
+        runCatching {
+            val o = org.json.JSONObject(s)
+            prefs.edit().putString("folders", o.optString("folders")).putString("order", o.optString("order")).putString("pins", o.optString("pins"))
+                .putString(BoardPageLayout.SAVED_KEY, o.optString("pages")).apply()
+            closeUndo()      // the undo steps belong to the layout that was just replaced
+            loadApps()
+        }
+    }
+
     private fun showUndo() {
         snackHandler.removeCallbacksAndMessages(null)
         snackView?.let { root.removeView(it) }
@@ -630,15 +649,7 @@ class BoardLauncherActivity : Activity() {
             text = "Undo"; typeface = chic; textSize = 13f; setTextColor(BoardTheme.rubric)
             setPadding(dpi(16), dpi(4), dpi(8), dpi(4))
             setOnClickListener {
-                undoSnapshot?.let { s ->
-                    runCatching {
-                        val o = org.json.JSONObject(s)
-                        prefs.edit().putString("folders", o.optString("folders")).putString("order", o.optString("order")).putString("pins", o.optString("pins"))
-                            .putString(BoardPageLayout.SAVED_KEY, o.optString("pages")).apply()
-                        closeUndo()      // the undo steps belong to the layout that was just replaced
-                        loadApps()
-                    }
-                }
+                undoSnapshot?.let { s -> applySnapshot(s) }
                 snackHandler.removeCallbacksAndMessages(null); snackView?.let { root.removeView(it) }; snackView = null
             }
         })
@@ -744,6 +755,25 @@ class BoardLauncherActivity : Activity() {
         return chosen.values.toList()
     }
 
+    // ---- edit mode: select several tiles, move them together or make a folder ----
+    private fun startEdit(first: BoardApp?) {
+        if (prefs.getBoolean("set:lock", false)) { android.widget.Toast.makeText(this, "The home screen is locked in Settings", android.widget.Toast.LENGTH_SHORT).show(); return }
+        if (!view.edit.isActive) view.edit.toggleActive()
+        view.items.firstOrNull { it is AppItem && it.app.pkg == first?.pkg }?.let { view.edit.select(view.tokenOf(it)) }
+        showEditBar(); view.invalidate()
+    }
+    private fun endEdit(): Boolean {
+        if (!view.edit.isActive) return false
+        view.edit.toggleActive(); editBar.hide(); view.invalidate(); return true
+    }
+    private fun showEditBar() {
+        val e = view.edit; if (!e.isActive) { editBar.hide(); return }
+        e.keepOnly(view.items.map { view.tokenOf(it) }.toSet())
+        editBar.show(e.selected.size, BoardEditMode.canFolder(e.selected), e.canUndo(), (view.navDp * resources.displayMetrics.density).toInt(),
+            onMove = { view.moveSelectionHere() }, onFolder = { view.folderSelection() },
+            onUndo = { e.undo()?.firstOrNull()?.let { applySnapshot(it) }; showEditBar() }, onDone = { endEdit() })
+    }
+
     private fun savedPages(): String = BoardPageLayout.encode(view.leafItems().map { leaf -> leaf.map { tokenOf(it) } })
 
     /** The Pages window works on whole pages: one leaf each on a small screen, two on a wide one. */
@@ -786,6 +816,7 @@ class BoardLauncherActivity : Activity() {
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
         // Home pressed: close whatever is open; with nothing open, turn to the default page
         val open = pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
+        if (endEdit()) return
         if (open) { pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
     }
 
@@ -794,6 +825,7 @@ class BoardLauncherActivity : Activity() {
         when {
             menu.isOpen -> menu.hide()
             pagesWindow.isOpen -> pagesWindow.hide()
+            view.edit.isActive -> endEdit()
             settings.isOpen -> settings.hide()
             folder.isOpen -> folder.hide()
             margin.isOpen -> margin.hide()

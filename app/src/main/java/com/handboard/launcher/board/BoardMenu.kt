@@ -30,6 +30,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
     var onPin: (BoardApp) -> Unit = {}
     var onRename: (BoardApp) -> Unit = {}
     var onHide: (BoardApp) -> Unit = {}
+    var onSelect: (BoardApp) -> Unit = {}
 
     fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList()) {
         hide()
@@ -78,6 +79,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         }
         row("Open") { app.launch(null) }
         row("Pin to dock") { onPin(app) }
+        row("Select several") { onSelect(app) }
         row("Rename") { onRename(app) }
         row("Hide app") { onHide(app) }
         row("App info") {

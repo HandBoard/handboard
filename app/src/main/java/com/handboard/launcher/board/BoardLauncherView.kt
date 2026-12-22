@@ -455,7 +455,7 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             val h = hits.getOrNull(id)
             if (h == null) { node.contentDescription = " "; node.setBoundsInParent(Rect(0, 0, 1, 1)); return }
-            node.contentDescription = a11yDesc(h)
+            node.contentDescription = a11yDesc(h) + if (edit.isActive && h.item != null) (if (isPicked(h.item)) ", selected" else ", not selected") else ""
             node.className = "android.widget.Button"
             node.isClickable = true; node.isFocusable = true
             val r = Rect(); h.rect.round(r); node.setBoundsInParent(r)
@@ -472,6 +472,7 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             val h = hits.getOrNull(id) ?: return false
             val app = a11yApp(h)
+            if (edit.isActive) { h.item?.let { toggle(it) }; return h.item != null }
             return when (action) {
                 AccessibilityNodeInfoCompat.ACTION_CLICK -> when {
                     app != null -> { app.launch(null); true }
@@ -537,6 +538,45 @@ class BoardLauncherView(context: Context) : View(context) {
 
     // ---- touch / drag state ----
     private var downX = 0f; private var downY = 0f
+    // ---- edit mode: tap selects, a drag takes the whole selection along, a swipe still turns the page ----
+    val edit = BoardEditMode.State()
+    var onEditChanged: () -> Unit = {}
+    fun tokenOf(it: BoardItem): String = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name }
+    private fun isPicked(it: BoardItem) = edit.isActive && tokenOf(it) in edit.selected
+    private fun toggle(item: BoardItem) { edit.select(tokenOf(item)); haptic(); lastA11yKey = ""; invalidate(); onEditChanged() }
+
+    /** Takes the selection to the page shown (its first leaf with room, else the last one). */
+    fun moveSelectionHere() {
+        val first = page * leavesPerPage; val n = edit.selected.size
+        val li = (first until first + leavesPerPage).firstOrNull { (leaves.getOrNull(it)?.count { t -> !isPicked(t) } ?: 0) + n <= BoardPageLayout.LEAF_SIZE } ?: (first + leavesPerPage - 1)
+        moveSelection(li, null)
+    }
+    private fun moveSelection(leaf: Int, before: BoardItem?) {
+        onLayoutWillChange()
+        showLeaves(BoardEditMode.moveGroup(leaves, leaf, before) { isPicked(it) })
+        onLayoutChanged()
+    }
+
+    /** Puts the selected apps in one new folder, where the first of them was. */
+    fun folderSelection() {
+        if (!BoardEditMode.canFolder(edit.selected)) return
+        val apps = items.filter { isPicked(it) }.mapNotNull { (it as? AppItem)?.app }
+        val first = items.firstOrNull { isPicked(it) } ?: return
+        onLayoutWillChange()
+        val made = FolderItem("Folder", apps.toMutableList())
+        showLeaves(leaves.map { l -> l.mapNotNull { if (it === first) made else if (isPicked(it)) null else it } })
+        edit.clearSelection()
+        onLayoutChanged()
+    }
+
+    private fun drawPickMark(canvas: Canvas, item: BoardItem, x: Float, y: Float, w: Float, h: Float) {
+        val on = isPicked(item); val s = dp(18); val l = x + w - s + dp(4); val t = y - dp(4)
+        if (on) { stroke.color = BoardTheme.rubric; stroke.strokeWidth = dp(3); canvas.drawRect(x - dp(1), y - dp(1), x + w + dp(1), y + h + dp(1), stroke) }
+        fill.shader = null; fill.color = if (on) BoardTheme.rubric else paper; canvas.drawRect(l, t, l + s, t + s, fill)
+        stroke.color = line; stroke.strokeWidth = dp(1.5f); canvas.drawRect(l, t, l + s, t + s, stroke)
+        if (on) { stroke.color = paper; stroke.strokeWidth = dp(2.5f); canvas.drawLine(l + s * .22f, t + s * .52f, l + s * .43f, t + s * .74f, stroke); canvas.drawLine(l + s * .43f, t + s * .74f, l + s * .8f, t + s * .27f, stroke) }
+    }
+
     private var downHit: Hit? = null
     private var moved = false
     private var pickedUp = false
@@ -549,12 +589,13 @@ class BoardLauncherView(context: Context) : View(context) {
         val h = downHit
         if (moved) return@Runnable
         if (h != null && (h.item != null || h.app != null)) {
+            if (edit.isActive && h.item == null) return@Runnable                 // the dock rests while tiles are selected
             pickedUp = true; dragItem = h.item; dragApp = h.app; tidyItem = null
             dragX = downX; dragY = downY   // a locked tile gets no move, so it is lifted where it was held
             dragFromDock = (h.item == null && h.app != null) // picked up from the rail/dock
             haptic()
             pressed = null; invalidate()
-        } else if (h == null) {
+        } else if (h == null && !edit.isActive) {
             haptic()
             onEmptyLongPress()
         }
@@ -586,25 +627,27 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (pickedUp) {
                     when (BoardLock.onRelease(homeLocked, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()), slop.toDouble())) {
                         // held in place -> context menu (apps) or open (folder)
-                        BoardLock.Release.MENU -> dragApp?.let { onAppLongPress(it, e.x, e.y) }
+                        BoardLock.Release.MENU -> if (edit.isActive) dragItem?.let { toggle(it) } else dragApp?.let { onAppLongPress(it, e.x, e.y) }
                             ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) }
                         BoardLock.Release.DROP -> drop(e.x, e.y)
                         BoardLock.Release.NOTHING -> refuseDrag()
                     }
                 } else if (moved) {
                     val dx = e.x - downX; val dy = e.y - downY
-                    if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
+                    if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
+                    else if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
                         if (dy > 0) expandNotifications()          // swipe down -> notification shade
                         else onAz()                                // swipe up -> app drawer
                     } else if (abs(dx) > dp(60)) {
                         if (dx < 0 && page < screens - 1) startPage(page + 1, 1)
                         else if (dx > 0 && page > 0) startPage(page - 1, -1)
-                        else if (dx > 0 && page == 0) onMarginReveal() // swipe right at first page -> widgets
+                        else if (dx > 0 && page == 0 && !edit.isActive) onMarginReveal() // swipe right at first page -> widgets
                     }
                 } else {
                     val h = hits.firstOrNull { it.rect.contains(e.x, e.y) }
                     val app = h?.app; val item = h?.item
-                    if (app != null) {
+                    if (edit.isActive) { item?.let { toggle(it) } }
+                    else if (app != null) {
                         val r = h.rect
                         val opts = if (reduceMotion) null else android.app.ActivityOptions.makeScaleUpAnimation(this, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt())
                         app.launch(opts)
@@ -629,6 +672,12 @@ class BoardLauncherView(context: Context) : View(context) {
         if (app != null && railRect.contains(x, y)) { onPin(app); return } // home app -> dock (stays on home)
 
         val dragged = dragItem ?: return
+        if (edit.isActive) {
+            if (!isPicked(dragged)) edit.select(tokenOf(dragged))
+            val over = hits.firstOrNull { it.item != null && !isPicked(it.item) && it.rect.contains(x, y) }?.item
+            moveSelection(if (over != null) leaves.indexOfFirst { l -> l.any { it === over } } else leafAt(x), over)
+            return
+        }
         onLayoutWillChange()
         val target = hits.firstOrNull { it.item != null && it.item !== dragged && it.rect.contains(x, y) }?.item
         if (target is AppItem && dragged is AppItem) {
@@ -704,8 +753,7 @@ class BoardLauncherView(context: Context) : View(context) {
         }
         if (!animating) drawScreen(canvas, a, page, 0f, true)
 
-        drawRail(canvas, a)
-        drawBottomDock(canvas, a)
+        if (!edit.isActive) { drawRail(canvas, a); drawBottomDock(canvas, a) }      // the edit bar takes the place of the dock
         drawDots(canvas, a)
         if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
@@ -723,7 +771,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun drawLeaf(canvas: Canvas, a: BoardEngine.Layout, leafX: Double, page: List<BoardItem>, dx: Float, record: Boolean) {
         val pitchX = a.pitchX.toDouble(); val pitch = a.pitch.toDouble()
         page.forEachIndexed { i, item ->
-            if (item === dragItem && pickedUp) return@forEachIndexed
+            if (pickedUp && (item === dragItem || isPicked(item) && dragItem?.let { isPicked(it) } == true)) return@forEachIndexed
             val col = i % 4; val row = i / 4
             val x = dp(leafX + a.m + col * pitchX) + dx; val y = dp(a.top + row * pitch)
             val tw0 = dp(a.t); val th0 = dp(a.th)
@@ -753,7 +801,8 @@ class BoardLauncherView(context: Context) : View(context) {
                 stroke.color = line; stroke.strokeWidth = 2 * px1; canvas.drawRect(x - dp(2), y - dp(2), x + tw0 + dp(2), y + th0 + dp(2), stroke)
             }
             if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, y + th0 + dp(7), dp(a.pitchX - 6))
-            if (hasBadge(item)) drawBadge(canvas, txx + tw, tyy)
+            if (edit.isActive) drawPickMark(canvas, item, txx, tyy, tw, th)
+            else if (hasBadge(item)) drawBadge(canvas, txx + tw, tyy)
             if (record) hits.add(Hit(rect, item, (item as? AppItem)?.app, {}))
         }
     }
@@ -815,6 +864,10 @@ class BoardLauncherView(context: Context) : View(context) {
         val tw = dp(a.t); val th = dp(a.th)
         val x = dragX - tw / 2; val y = dragY - th / 2
         val item = dragItem
+        if (item != null && isPicked(item)) {
+            val group = items.filter { isPicked(it) && it !== item }.take(3)
+            group.reversed().forEachIndexed { i, g -> val o = dp(6) * (group.size - i); drawItemTile(canvas, g, x + o, y + o, tw * 1.05f, th * 1.05f) }
+        }
         if (item != null) drawItemTile(canvas, item, x, y, tw * 1.1f, th * 1.1f)
         else dragApp?.let { tileFor(canvas, it, x, y, tw * 1.1f, th * 1.1f) }
     }
