@@ -509,7 +509,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun measureLeaves() {
         if (width == 0 || height == 0) return
         val n = currentLayout().leafXs.size.coerceAtLeast(1)
-        if (n != leavesPerPage) { page = page * leavesPerPage / n; leavesPerPage = n; page = page.coerceIn(0, screens - 1); animPrev = -1 }
+        if (n != leavesPerPage) { page = page * leavesPerPage / n; leavesPerPage = n; page = page.coerceIn(0, screens - 1); pageOff = 0f; settling = false }
     }
     /** The leaf under [x] on the page shown. */
     private fun leafAt(x: Float): Int {
@@ -533,11 +533,24 @@ class BoardLauncherView(context: Context) : View(context) {
     private var pressed: RectF? = null
 
     // page-turn spring
-    private var animPrev = -1; private var animDir = 0; private var animStart = 0L
-    private fun spring(t: Double, k: Double, z: Double): Double {
-        val w = Math.sqrt(k)
-        return if (z >= 1) (1 + w * t) * Math.exp(-w * t)
-        else { val wd = w * Math.sqrt(1 - z * z); Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t)) }
+    private var pageOff = 0f                      // how far the page is from its place now
+    private var pageFrom = 0f; private var pageSpeed = 0f; private var settleStart = 0L; private var settling = false
+    private var sideways = false                   // the finger moves the page
+    private var wentLeft = false                   // this swipe has gone to the left at some point
+    private var grabbedAt = 0f                     // where the page was when it was caught
+    private var speedo: android.view.VelocityTracker? = null
+
+    /** Lets the page go from where it is: it settles in its place with a spring that starts at the finger's speed. */
+    private fun release(speed: Float) {
+        if (reduceMotion || pageOff == 0f && speed == 0f) { pageOff = 0f; settling = false; invalidate(); return }
+        pageFrom = pageOff; pageSpeed = speed; settleStart = System.nanoTime(); settling = true; postInvalidateOnAnimation()
+    }
+    private fun pageWay() = width - dp(currentLayout().left)
+    private fun stepSettle() {
+        if (!settling) return
+        val t = (System.nanoTime() - settleStart) / 1e9f
+        pageOff = BoardPaging.spring(pageFrom, pageSpeed, t)
+        if (t > 0.9f || t > 0.12f && abs(pageOff) < 0.6f) { pageOff = 0f; settling = false }
     }
 
     // ---- touch / drag state ----
@@ -614,7 +627,7 @@ class BoardLauncherView(context: Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> twoDown = false
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !pickedUp && !edit.isActive) {
-                handler.removeCallbacks(pickup); twoDown = true; pressed = null; moved = false
+                handler.removeCallbacks(pickup); twoDown = true; pressed = null; moved = false; if (sideways) { sideways = false; release(0f) }
                 twoSpan = span(); twoY = (e.getY(0) + e.getY(1)) / 2; invalidate()
             }
             MotionEvent.ACTION_POINTER_UP -> if (twoDown && e.pointerCount == 2)
@@ -633,7 +646,13 @@ class BoardLauncherView(context: Context) : View(context) {
         if (twoFingers(e)) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downY = e.y; moved = false; pickedUp = false
+                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false
+                speedo?.recycle(); speedo = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                if (settling && abs(pageOff) > slop) {          // a moving page is caught where it is
+                    settling = false; sideways = true; moved = true; grabbedAt = pageOff; downHit = null; pressed = null; invalidate()
+                    return true
+                }
+                grabbedAt = 0f
                 downHit = hits.firstOrNull { it.rect.contains(e.x, e.y) }
                 pressed = downHit?.takeIf { it.app != null || it.item != null }?.rect
                 if (pressed != null) invalidate()
@@ -646,8 +665,14 @@ class BoardLauncherView(context: Context) : View(context) {
                         dropTarget = hits.firstOrNull { it.item != null && it.item !== dragItem && it.rect.contains(e.x, e.y) }?.rect
                         invalidate()
                     }
-                } else if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
-                    moved = true; handler.removeCallbacks(pickup); pressed = null; invalidate()
+                } else {
+                    speedo?.addMovement(e)
+                    if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
+                        moved = true; handler.removeCallbacks(pickup); pressed = null; settling = false
+                        sideways = abs(e.x - downX) > abs(e.y - downY); if (sideways) downX = e.x      // no jump when the movement starts
+                        invalidate()
+                    }
+                    if (sideways) { pageOff = BoardPaging.offset(grabbedAt + e.x - downX, pageWay(), page == 0, page == screens - 1); if (pageOff < -slop) wentLeft = true; invalidate() }
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -662,13 +687,17 @@ class BoardLauncherView(context: Context) : View(context) {
                     }
                 } else if (moved) {
                     val dx = e.x - downX; val dy = e.y - downY
-                    if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
+                    if (sideways) { /* the page settles below */ }
+                    else if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
                     else if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
                         onGesture(if (dy > 0) BoardGestureActions.Gesture.SWIPE_DOWN else BoardGestureActions.Gesture.SWIPE_UP)
-                    } else if (abs(dx) > dp(60)) {
-                        if (dx < 0 && page < screens - 1) startPage(page + 1, 1)
-                        else if (dx > 0 && page > 0) startPage(page - 1, -1)
-                        else if (dx > 0 && page == 0 && !edit.isActive) onMarginReveal() // swipe right at first page -> widgets
+                    }
+                    if (sideways) {
+                        speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); val v = speedo?.xVelocity ?: 0f
+                        val by = BoardPaging.settle(pageOff, v, pageWay(), page == 0, page == screens - 1, dp(420))
+                        if (by == 0 && page == 0 && dx > dp(60) && v >= 0 && !wentLeft && !edit.isActive) onMarginReveal()          // to the right on the first page: widgets
+                        page += by; pageOff += by * pageWay()
+                        release(if (by == 0 && page in setOf(0, screens - 1)) 0f else v)
                     }
                 } else {
                     val h = hits.firstOrNull { it.rect.contains(e.x, e.y) }
@@ -689,7 +718,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 pickedUp = false; dragItem = null; dragApp = null; dropTarget = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(pickup); pickedUp = false; dragItem = null; pressed = null; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); pickedUp = false; dragItem = null; pressed = null; invalidate() }
         }
         return true
     }
@@ -744,9 +773,7 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     private fun startPage(to: Int, dir: Int) {
-        page = to
-        if (reduceMotion) { animPrev = -1; invalidate(); return }  // snap instantly under Reduce motion
-        animPrev = page - dir; animDir = dir; animStart = System.nanoTime(); postInvalidateOnAnimation()
+        page = to; pageOff += dir * pageWay(); release(0f)
     }
 
     // tick the live Clock face once a second while one is on screen
@@ -772,24 +799,17 @@ class BoardLauncherView(context: Context) : View(context) {
 
         val contentW = width - dp(a.left)
         if (tidySpring.running && tidySpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
-        var animating = false
-        if (animPrev >= 0) {
-            val t = (System.nanoTime() - animStart) / 1e9
-            val s = spring(t, 240.0, 1.0)
-            if (abs(s) < 0.001 || t > 1.2) animPrev = -1 else {
-                animating = true
-                val off = (animDir * contentW * s).toFloat()
-                drawScreen(canvas, a, page, off, false)
-                drawScreen(canvas, a, animPrev, off - animDir * contentW, false)
-            }
-        }
-        if (!animating) drawScreen(canvas, a, page, 0f, true)
+        stepSettle()
+        val off = pageOff
+        drawScreen(canvas, a, page, off, off == 0f)
+        if (off > 0f && page > 0) drawScreen(canvas, a, page - 1, off - contentW, false)
+        if (off < 0f && page < screens - 1) drawScreen(canvas, a, page + 1, off + contentW, false)
 
         if (!edit.isActive) { drawRail(canvas, a); drawBottomDock(canvas, a) }      // the edit bar takes the place of the dock
         drawDots(canvas, a)
         if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
-        if (animPrev >= 0) postInvalidateOnAnimation()
+        if (settling) postInvalidateOnAnimation()
         syncA11y()
     }
 
