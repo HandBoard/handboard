@@ -71,7 +71,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         search.compoundDrawablePadding = dp(8).toInt()
         search.setPadding(dp(12).toInt(), dp(8).toInt(), dp(12).toInt(), dp(8).toInt())
         search.isSingleLine = true
-        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // MIN_TARGET_DP: expand search field touch target to 48 dp.
+        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, max(dp(BoardA11yTargets.MIN_TARGET_DP).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
         slp.setMargins(dp(12).toInt(), dp(12).toInt(), dp(12).toInt(), dp(6).toInt())
         win.addView(search, slp)
         search.addTextChangedListener(object : TextWatcher {

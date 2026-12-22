@@ -125,7 +125,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             text = "Settings"; typeface = Typeface.create(boardFont, Typeface.BOLD); textSize = 22f
             setTextColor(BoardTheme.ink); gravity = Gravity.CENTER_VERTICAL
             setPadding(dpi(16), 0, dpi(16), 0)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(BoardA11yTargets.MIN_TARGET_DP)))
         sideCol.addView(searchBar())
         sbody = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(12), dpi(4), dpi(12), dpi(16)) }
         sideCol.addView(ScrollView(act).apply { addView(sbody) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -136,7 +136,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val mbarSep = View(act).apply { setBackgroundColor(Color.BLACK) }
         detail = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(12), dpi(16), dpi(24)) }
         previewHolder = FrameLayout(act).apply { setBackgroundColor(BoardTheme.paper); setPadding(dpi(12), dpi(10), dpi(12), dpi(6)) }
-        mainCol.addView(mbarHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48)))
+        mainCol.addView(mbarHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(BoardA11yTargets.MIN_TARGET_DP)))
         mainCol.addView(mbarSep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(2)))
         mainCol.addView(previewHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         mainCol.addView(ScrollView(act).apply { isFillViewport = true; addView(detail) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -243,7 +243,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     private fun sideCatRow(m: CatMeta, sel: Boolean): View {
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dpi(48); setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
+            minimumHeight = dpi(BoardA11yTargets.MIN_TARGET_DP); setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
             setBackgroundColor(if (sel) BoardTheme.ink else Color.TRANSPARENT)
             isClickable = true; contentDescription = m.name
             setOnClickListener { currentCat = m.name; subPage = null; query = ""; searchField?.setText(""); showingList = false; rebuild() }
@@ -280,7 +280,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     }
 
     private fun tb(text: String, onClick: () -> Unit) = tv(text, 14f, BoardTheme.ink, true).apply {
-        gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(14), 0, dpi(14), 0); minimumHeight = dpi(48)
+        gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(14), 0, dpi(14), 0); minimumHeight = dpi(BoardA11yTargets.MIN_TARGET_DP)
         isClickable = true; setOnClickListener { onClick() }
     }
 
@@ -571,7 +571,8 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             })
         }
         searchField = f
-        wrap.addView(f, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(36)))
+        // MIN_TARGET_DP: expand search field touch target to 48 dp.
+        wrap.addView(f, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(BoardA11yTargets.MIN_TARGET_DP)))
         wrap.addView(ImageView(act).apply { setImageBitmap(BoardArt.glyphBitmap("magnifying-glass", dpi(18).toInt().coerceAtLeast(10), BoardTheme.ink)) },
             FrameLayout.LayoutParams(dpi(18), dpi(18)).apply { gravity = Gravity.CENTER_VERTICAL; leftMargin = dpi(10) })
         return wrap
@@ -604,11 +605,12 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     /** a row inside a group card: transparent, 48dp min target, dotted separators drawn between rows. */
     private fun rowBase(): LinearLayout = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dpi(48); setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
+        minimumHeight = dpi(BoardA11yTargets.MIN_TARGET_DP); setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
     }
 
     private fun stepBtn(s: String) = tv(s, 18f, BoardTheme.ink).apply {
-        gravity = Gravity.CENTER; minWidth = dpi(40); minimumHeight = dpi(40)
+        // MIN_TARGET_DP: stepper button touch target 48 dp.
+        gravity = Gravity.CENTER; minWidth = dpi(BoardA11yTargets.MIN_TARGET_DP); minimumHeight = dpi(BoardA11yTargets.MIN_TARGET_DP)
         setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
         background = BoardKitArt.button(d, false) ?: GradientDrawable().apply { setColor(BoardTheme.field); setStroke(dpi(2), Color.BLACK) }
     }

@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.max
 
 /** Board-style long-press menu: a cream panel with pixel action rows and inverted press selection. */
 class BoardMenu(private val act: Activity, private val root: FrameLayout) {
@@ -53,7 +54,8 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
             tv.setTextColor(if (danger) rubric else ink)
             tv.gravity = Gravity.CENTER_VERTICAL
             tv.setPadding(dp(16), 0, dp(24), 0)
-            tv.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
+            // MIN_TARGET_DP: menu entry touch target 48 dp.
+            tv.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, max(dp(BoardA11yTargets.MIN_TARGET_DP), dp(44)))
             tv.setOnClickListener { hide(); action() }
             // inverted press feel
             tv.setOnTouchListener { v, e ->

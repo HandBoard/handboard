@@ -631,7 +631,18 @@ class BoardLauncherActivity : Activity() {
         val lp = android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL; lp.bottomMargin = dpi(40)
         root.addView(pill, lp); snackView = pill
+        pill.post { growHitArea(pill, pill.getChildAt(1), d) }   // Undo text keeps its look, its hit area grows to 48 dp
         snackHandler.postDelayed({ snackView?.let { root.removeView(it) }; snackView = null }, 4000)
+    }
+
+    /** Gives [child] a touch area of at least [BoardA11yTargets.MIN_TARGET_DP] inside [parent], grown around its centre; how it is drawn stays the same. */
+    private fun growHitArea(parent: android.view.View, child: android.view.View?, density: Float) {
+        child ?: return
+        val r = android.graphics.Rect(); child.getHitRect(r)
+        val min = BoardA11yTargets.minPx(density).toInt()
+        if (r.width() < min) { val e = min - r.width(); r.left -= e / 2; r.right += e - e / 2 }
+        if (r.height() < min) { val e = min - r.height(); r.top -= e / 2; r.bottom += e - e / 2 }
+        parent.touchDelegate = android.view.TouchDelegate(r, child)
     }
 
     // ---- custom labels (rename) ----
