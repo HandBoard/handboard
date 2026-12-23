@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.52.0 — App names in the drawer: size, lines, colour and background** (app names in the drawer: size, lines, colour and background).
 - **v0.51.0 — App drawer: style, columns, icon size and names** (settings, App drawer now change the real drawer: a card, see-through or full screen; how many columns; how big the icons are; and whether their names show).
 - **v0.50.0 — Swipe up or down on an icon** (swipe up or down on an icon).
 - **v0.49.0 — Folders open out of their tile, and nine folder settings work** (folders open out of their tile, and nine folder settings work).
