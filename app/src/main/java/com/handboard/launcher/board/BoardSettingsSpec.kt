@@ -42,6 +42,7 @@ object BoardSettingsSpec {
         Row(listOf("Home screen","Wallpaper"), "toggle", "wpFit", "Fit wallpaper to screen", false),
         Row(listOf("Home screen","Wallpaper"), "toggle", "wpDim", "Dim wallpaper", false, live="dim"),
         Row(listOf("Home screen","Wallpaper"), "slider", "wpDimAmt", "Dim amount", 20, min=0, max=100, unit="%", live="dim"),
+        Row(listOf("Home screen","Wallpaper"), "select", "wpSource", "Wallpaper source", "Built-in", opts=BoardWallpaperSource.modes(), live="wallpaper"),
         Row(listOf("Home screen","Wallpaper"), "action", null, "Choose wallpaper", null),
         Row(listOf("Home icons","Icons"), "slider", "homeIconSize", "Icon size", 100, min=50, max=150, unit="%"),
         Row(listOf("Home icons","Icons"), "toggle", "homeNormalize", "Normalise icon sizes", true),

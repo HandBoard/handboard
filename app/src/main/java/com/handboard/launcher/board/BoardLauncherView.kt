@@ -146,6 +146,11 @@ class BoardLauncherView(context: Context) : View(context) {
     var onIconPack: (() -> Unit)? = null          // called when the chosen pack changes
 
     private var wallShown = ""
+    private var wallMode = BoardWallpaperSource.Mode.BUILT_IN
+    private var labelPlate = 0
+    private var labelPlateInk = 0
+    private val platePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val plateRect = RectF()
     fun applyPrefs() {
         val p = context.getSharedPreferences("board", Context.MODE_PRIVATE)
         labelShadow = p.getBoolean("set:homeLabelShadow", true)
@@ -180,6 +185,11 @@ class BoardLauncherView(context: Context) : View(context) {
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
         badgePlaces = BoardBadgePlaces.places(p.all)
+        wallMode = BoardWallpaperSource.fromPrefs(p.all)
+        val ink = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: this.ink
+        labelPlate = BoardWallpaperSource.plate(ink, BoardTheme.paper, BoardTheme.ink, ::contrastRatio)
+        labelPlateInk = BoardWallpaperSource.ink(ink, labelPlate, BoardTheme.paper, BoardTheme.ink, ::contrastRatio)
+        platePaint.color = BoardWallpaperSource.plateFill(labelPlate)
         val kit = BoardStyleKits.forTheme(BoardThemes.active.name)
         val night = BoardTheme.night
         // the wallpaper is built again only when it changes: a slider calls this many times a second
@@ -187,6 +197,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (wall != wallShown) { wallShown = wall; BoardKitWallpaper.select(kit, night, false) }
         BoardKitWallpaper.prepare(width, height)
         widgetRules = BoardWidgetRules.rules(p.all)
+        invalidate()
     }
 
     /** The style kit of the active theme. */
@@ -1043,7 +1054,7 @@ class BoardLauncherView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (width == 0 || height == 0) return
         hits.clear()
-        canvas.drawBitmap(BoardWallpaper.bitmap(width, height), 0f, 0f, wallPaint)
+        if (!BoardWallpaperSource.showsSystem(wallMode)) canvas.drawBitmap(BoardWallpaper.bitmap(width, height), 0f, 0f, wallPaint)
         if (dimAlpha > 0) { fill.shader = null; fill.color = Color.argb(dimAlpha, 0, 0, 0); canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill) }
         val a = currentLayout()
         if (a.leafXs.size.coerceAtLeast(1) != leavesPerPage) measureLeaves()
@@ -1253,7 +1264,13 @@ class BoardLauncherView(context: Context) : View(context) {
         dockLabelPaint.textSize = size; val room = w + dp(10); var name = app.label
         while (name.length > 2 && dockLabelPaint.measureText(name) > room) name = name.dropLast(if (name.endsWith("…")) 2 else 1) + "…"
         val base = y + h - dp(1); val alpha = (t * 255).roundToInt().coerceIn(0, 255)
-        if (!BoardDockLook.barVisible(dockBgOn, pickedUp)) {                  // no bar behind the names: each stands on a plate of its own
+        val noBar = !BoardDockLook.barVisible(dockBgOn, pickedUp)
+        if (BoardWallpaperSource.needsPlate(wallMode)) {
+            val half = dockLabelPaint.measureText(name) / 2 + dp(4)
+            platePaint.alpha = alpha
+            canvas.drawRoundRect(x + w / 2 - half, base - size * .86f, x + w / 2 + half, base + size * .24f, dp(4), dp(4), platePaint)
+            dockLabelPaint.color = labelPlateInk; dockLabelPaint.alpha = alpha
+        } else if (noBar) {
             val half = dockLabelPaint.measureText(name) / 2 + dp(4)
             dockLabelPaint.color = BoardDockLabels.backing(ink, BoardTheme.railFill, Color.WHITE, Color.BLACK) { a, b -> androidx.core.graphics.ColorUtils.calculateContrast(a, b) }; dockLabelPaint.alpha = alpha
             canvas.drawRoundRect(x + w / 2 - half, base - size * .86f, x + w / 2 + half, base + size * .24f, dp(4), dp(4), dockLabelPaint)
@@ -1431,26 +1448,31 @@ class BoardLauncherView(context: Context) : View(context) {
         val tint = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale
-            if (labelBg != "None") {
-                val tw2 = txt.measureText(ln); val padX = dp(5); val padY = dp(2)
-                val l = cx - tw2 / 2 - padX; val r = cx + tw2 / 2 + padX
-                val tp2 = baseline - dp(9) * fontScale - padY; val bt = baseline + dp(3) + padY
+            val tw2 = txt.measureText(ln); val padX = dp(5); val padY = dp(2)
+            val l = cx - tw2 / 2 - padX; val r = cx + tw2 / 2 + padX
+            val tp2 = baseline - dp(9) * fontScale - padY; val bt = baseline + dp(3) + padY
+            if (BoardWallpaperSource.needsPlate(wallMode)) {
+                fill.shader = null; fill.color = labelPlate
+                canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, fill)
+                stroke.color = line; stroke.strokeWidth = px1
+                canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, stroke)
+            } else if (labelBg != "None") {
                 fill.shader = null; fill.color = paper
                 if (labelBg == "Pill") canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, fill)
                 else canvas.drawRect(l, tp2, r, bt, fill)
                 stroke.color = line; stroke.strokeWidth = px1
                 if (labelBg == "Pill") canvas.drawRoundRect(l, tp2, r, bt, (bt - tp2) / 2, (bt - tp2) / 2, stroke)
                 else canvas.drawRect(l, tp2, r, bt, stroke)
-            }
-            if (labelBg == "None" && BoardKitArt.look() == KitLook.HARD) {       // a plain plate: the one-bit desktop pattern would run into the letters
+            } else if (labelBg == "None" && BoardKitArt.look() == KitLook.HARD) {
                 val half = txt.measureText(ln) / 2 + dp(3); fill.shader = null; fill.color = paper
                 canvas.drawRect(cx - half, baseline - dp(10) * fontScale, cx + half, baseline + dp(3), fill)
             }
-            if (labelShadow && labelBg == "None") {
+            if (labelShadow && labelBg == "None" && !BoardWallpaperSource.needsPlate(wallMode)) {
                 txt.color = BoardKitArt.homeHalo() ?: halo
                 for (dx in intArrayOf(-1, 0, 1)) for (dy in intArrayOf(-1, 0, 1)) if (dx != 0 || dy != 0) canvas.drawText(ln, cx + dx * px1, baseline + dy * px1, txt)
             }
-            txt.color = tint; canvas.drawText(ln, cx, baseline, txt)
+            txt.color = if (BoardWallpaperSource.needsPlate(wallMode)) labelPlateInk else tint
+            canvas.drawText(ln, cx, baseline, txt)
         }
     }
 

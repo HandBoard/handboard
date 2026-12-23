@@ -58,6 +58,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onPages: () -> Unit = {}
     var onEditHome: () -> Unit = {}
     var onAddWidget: () -> Unit = {}
+    var onChooseWallpaper: () -> Unit = {}
     /** Lets the user pick an app; gives its package and name. */
     var onPickApp: ((String, String) -> Unit) -> Unit = {}
     var hiddenCount: () -> Int = { 0 }

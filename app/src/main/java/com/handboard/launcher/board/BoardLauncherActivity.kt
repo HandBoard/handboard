@@ -1,9 +1,13 @@
 package com.handboard.launcher.board
 
 import android.app.Activity
+import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -56,6 +60,33 @@ class BoardLauncherActivity : Activity() {
     private lateinit var widgetLayer: BoardWidgetLayer
     private var widgetForHome = false                                 // the widget being added goes to the home, not to the side panel
     private var shownDefault = false                                  // the first load opens on the default page
+    private var wallIdBefore: Int? = null
+
+    /** Returns the current system wallpaper id, or -1 on any error. */
+    private fun systemWallpaperId(): Int = try {
+        WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+    } catch (_: Exception) { -1 }
+
+    /** Launches the system wallpaper picker; backs out safely if none is available. */
+    private fun chooseWallpaper() {
+        wallIdBefore = systemWallpaperId()
+        try {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), BoardWallpaperSource.PICK_TITLE))
+        } catch (_: android.content.ActivityNotFoundException) {
+            wallIdBefore = null
+        }
+    }
+
+    /** Applies the wallpaper source setting to the window. */
+    private fun applyWallpaperMode() {
+        val mode = BoardWallpaperSource.fromPrefs(prefs.all)
+        if (BoardWallpaperSource.showsSystem(mode)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,6 +177,7 @@ class BoardLauncherActivity : Activity() {
         settings.onAddWidget = { widgetPicker.show({ i -> view.cellsFor(i.minWidth, i.minHeight) }) { i -> addHomeWidget(i) } }
         settings.onPages = { pagesWindow.open(pageOwner) }
         settings.onHiddenApps = { index.show(hiddenApps, "Hidden Apps") { app -> setHidden(app.pkg, false); loadApps() } }
+        settings.onChooseWallpaper = { chooseWallpaper() }
         BoardNotifications.onChange = { runOnUiThread { view.invalidate() } }
 
         margin = BoardMargin(this, root, appWidgetManager, appWidgetHost)
@@ -155,11 +187,12 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs(); if (key == "icons") refreshIcons(); if (key == "widgets") view.applyPrefs() }
+        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); if (key == BoardWallpaperSource.KEY.removePrefix("set:") || key == "*") applyWallpaperMode(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs(); if (key == "icons") refreshIcons(); if (key == "widgets") view.applyPrefs() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(root)
+        applyWallpaperMode()
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
             view.navDp = (nav / resources.displayMetrics.density).roundToInt().coerceAtLeast(0)
@@ -243,7 +276,22 @@ class BoardLauncherActivity : Activity() {
     /** Portrait, landscape or as the system says (Settings, Home screen, Layout, Screen orientation). */
     private fun holdScreen() { val want = BoardHomePadding.orientation(prefs.getString("set:orient", null)); if (requestedOrientation != want) requestedOrientation = want }
 
-    override fun onResume() { holdScreen(); super.onResume(); applyNight(); loadApps() }
+    override fun onResume() {
+        holdScreen()
+        wallIdBefore?.let { before ->                                        // back from the wallpaper picker
+            wallIdBefore = null
+            val current = BoardWallpaperSource.fromPrefs(prefs.all)
+            val next = BoardWallpaperSource.afterPicker(current, before, systemWallpaperId())
+            if (next != current) {
+                prefs.edit().putString(BoardWallpaperSource.KEY, next.label).apply()
+                applyWallpaperMode()
+                view.applyPrefs()
+            }
+        }
+        super.onResume()
+        applyNight()
+        loadApps()
+    }
     override fun onStart() { super.onStart(); runCatching { appWidgetHost.startListening() } }
     override fun onStop() { super.onStop(); runCatching { appWidgetHost.stopListening() } }
 
