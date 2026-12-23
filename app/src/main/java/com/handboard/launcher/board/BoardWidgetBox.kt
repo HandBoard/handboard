@@ -27,7 +27,7 @@ class BoardWidgetBox(private val act: Activity, private val root: FrameLayout, p
     private var onClosed: () -> Unit = {}
     val isOpen get() = overlay != null
 
-    fun hide() { val o = overlay ?: return; overlay = null; root.removeView(o); onClosed() }
+    fun hide() { val o = overlay ?: return; home.stretch = null; overlay = null; root.removeView(o); onClosed() }
 
     fun show(item: WidgetItem, onRemove: () -> Unit, onClosed: () -> Unit) {
         hide(); this.onClosed = onClosed
@@ -37,7 +37,10 @@ class BoardWidgetBox(private val act: Activity, private val root: FrameLayout, p
         bar.addView(button("Done", true) { hide() }, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dpi(8) })
         val scrim = FrameLayout(act)
         scrim.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        scrim.addView(box.handle, FrameLayout.LayoutParams(dpi(48), dpi(48)))
+        // the handle can be switched off (Settings, Widgets); a screen reader always gets it
+        val reader = (act.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true
+        box.handles = BoardWidgetRules.showsHandles(home.widgetRules, reader)
+        if (box.handles) scrim.addView(box.handle, FrameLayout.LayoutParams(dpi(48), dpi(48)))
         scrim.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = home.dockGap() + dpi(8) })
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = scrim
@@ -56,6 +59,7 @@ class BoardWidgetBox(private val act: Activity, private val root: FrameLayout, p
         private val at = RectF()
         private val r = RectF()
         val handle = Handle()
+        var handles = true
         private var pulling = false; private var fx = 0f; private var fy = 0f
         init { home.startResize() }
 
@@ -67,8 +71,10 @@ class BoardWidgetBox(private val act: Activity, private val root: FrameLayout, p
             r.set(at); if (pulling) { r.right = maxOf(minOf(fx, width - 8 * d), r.left + 30 * d); r.bottom = maxOf(minOf(fy, height - home.dockGap() - 10 * d), r.top + 30 * d) }
             p.style = Paint.Style.STROKE; p.strokeWidth = 3 * d; p.color = BoardTheme.rubric
             c.drawRoundRect(r.left - 3 * d, r.top - 3 * d, r.right + 3 * d, r.bottom + 3 * d, 8 * d, 8 * d, p)
-            p.style = Paint.Style.FILL; p.color = BoardTheme.paper; c.drawCircle(r.right, r.bottom, 11 * d, p)
-            p.style = Paint.Style.STROKE; p.color = BoardTheme.rubric; c.drawCircle(r.right, r.bottom, 11 * d, p)
+            if (handles) {
+                p.style = Paint.Style.FILL; p.color = BoardTheme.paper; c.drawCircle(r.right, r.bottom, 11 * d, p)
+                p.style = Paint.Style.STROKE; p.color = BoardTheme.rubric; c.drawCircle(r.right, r.bottom, 11 * d, p)
+            }
             handle.translationX = (r.right - 24 * d).coerceAtMost(width - 48 * d); handle.translationY = r.bottom - 24 * d
             postInvalidateOnAnimation()
         }
@@ -85,8 +91,11 @@ class BoardWidgetBox(private val act: Activity, private val root: FrameLayout, p
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 val o = IntArray(2); this@Box.getLocationOnScreen(o); val x = e.rawX - o[0]; val y = e.rawY - o[1]
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { pulling = true; fx = x; fy = y; home.sizeAt(x - at.left, y - at.top).let { resize(it.w, it.h) } }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pulling = false; this@Box.invalidate() }
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        pulling = true; fx = x; fy = y
+                        if (!home.widgetRules.snap) home.stretch = Triple(item.id, x - at.left, y - at.top)
+                        home.sizeAt(x - at.left, y - at.top).let { resize(it.w, it.h) } }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pulling = false; home.stretch = null; this@Box.invalidate() }
                 }
                 return true
             }

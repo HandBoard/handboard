@@ -140,6 +140,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var tidyApp: AppItem? = null
     private var tidyFolder: FolderItem? = null
     private var dockBgOn = true                // Show dock background (Settings, Dock)
+    var widgetRules = BoardWidgetRules.Rules()
     private var homeLocked = false             // Lock desktop (Settings, Home screen)
     private var iconPackSaved = ""                // Icon pack (Settings, Icons)
     var onIconPack: (() -> Unit)? = null          // called when the chosen pack changes
@@ -184,6 +185,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val wall = kit.id + night
         if (wall != wallShown) { wallShown = wall; BoardKitWallpaper.select(kit, night, false) }
         BoardKitWallpaper.prepare(width, height)
+        widgetRules = BoardWidgetRules.rules(p.all)
     }
 
     /** The style kit of the active theme. */
@@ -479,6 +481,9 @@ class BoardLauncherView(context: Context) : View(context) {
         showLeaves(leaves.map { l -> l.filterNot { it is WidgetItem && it.id == item.id } }); onLayoutChanged(); invalidate()
     }
     private var beforeResize: List<List<BoardItem>> = emptyList()
+    /** A widget that is pulled freely: its id and the way of the finger from its corner. */
+    var stretch: Triple<Int, Float, Float>? = null
+        set(v) { field = v; invalidate() }
     fun startResize() { beforeResize = leaves }
     fun resize(item: WidgetItem, wanted: BoardFlow.Size): Boolean {
         val live = items.firstOrNull { it is WidgetItem && it.id == item.id } as? WidgetItem ?: return false
@@ -1082,7 +1087,10 @@ class BoardLauncherView(context: Context) : View(context) {
             val x = (now?.get(0) ?: placeX) + dx; val y = now?.get(1) ?: placeY
             if (item is WidgetItem) {
                 val s = BoardFlow.Size(place.w, place.h); val w = widthOf(a, s); val h = dp(a.th + (s.h - 1) * a.pitch + a.label)
-                widgets?.put(item.id, x, y, w, h)
+                // while it is pulled without snapping the widget itself is as big as the finger says; the places of the others follow the grid
+                val free = stretch?.takeIf { it.first == item.id }
+                if (free != null) widgets?.put(item.id, x, y, BoardWidgetRules.span(free.second, dp(a.pitchX), dp(a.t), gridCols, false), BoardWidgetRules.span(free.third, dp(a.pitch), dp(a.th + a.label), gridRows, false))
+                else widgets?.put(item.id, x, y, w, h)
                 if (record) hits.add(Hit(RectF(x, y, x + w, y + h), item, null, {}))
                 return@forEach
             }
