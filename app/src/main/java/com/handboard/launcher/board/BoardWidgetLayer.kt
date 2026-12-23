@@ -5,11 +5,16 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Outline
 import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import com.handboard.launcher.board.BoardTheme
+import com.handboard.launcher.board.BoardWidgetLook
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -28,6 +33,11 @@ class BoardWidgetLayer(ctx: Context, private val home: BoardLauncherView, privat
     private val want = HashMap<Int, RectF>()
     private var liftedId = -1
     private var pending = false
+    var look: BoardWidgetLook.Look = BoardWidgetLook.Look()
+        set(value) {
+            field = value
+            frames.values.forEach { it.style() }
+        }
 
     init { clipChildren = false }
 
@@ -78,7 +88,32 @@ class BoardWidgetLayer(ctx: Context, private val home: BoardLauncherView, privat
         private var homeHasIt = false; private var watching = false
         private var x0 = 0f; private var y0 = 0f
         private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-        init { addView(widget, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+        init { addView(widget, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; style() }
+
+        fun style() {
+            val p = BoardWidgetLook.paddingPx(look.padding, d).toInt()
+            setPadding(p, p, p, p)
+            if (look.round) {
+                widget.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, BoardWidgetLook.radiusPx(look.radiusDp, d))
+                    }
+                }
+                widget.clipToOutline = true
+            } else {
+                widget.clipToOutline = false
+            }
+            if (look.frame) {
+                val gd = GradientDrawable()
+                gd.setColor(android.graphics.Color.TRANSPARENT)
+                gd.setStroke((2 * d).toFloat().toInt(), android.graphics.Color.BLACK)
+                if (look.round) gd.cornerRadius = BoardWidgetLook.radiusPx(look.radiusDp, d)
+                widget.foreground = gd
+            } else {
+                widget.foreground = null
+            }
+            widget.invalidateOutline()
+        }
 
         fun fits(r: RectF) = layoutParams.width == r.width().roundToInt() && layoutParams.height == r.height().roundToInt()
         fun setSize(r: RectF) {

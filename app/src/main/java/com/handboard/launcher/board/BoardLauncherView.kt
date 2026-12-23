@@ -175,6 +175,7 @@ class BoardLauncherView(context: Context) : View(context) {
         readDockLabels(p); dockSetup = BoardDockRules.setup(p.all); dockPage = BoardDockRules.clampPage(dockPage, dockSetup.pages); if (width == 0) dockOut = BoardDockRules.slide(dockSetup.shown)
         val across = BoardHomePadding.pad(p.getString("set:padW", null)); val down = BoardHomePadding.pad(p.getString("set:padH", null))
         if (across != padAcross || down != padDown) { if (width > 0) { spots.clear(); glideFromHere() }; padAcross = across; padDown = down }
+        widgets?.look = BoardWidgetLook.look(p.all)
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
