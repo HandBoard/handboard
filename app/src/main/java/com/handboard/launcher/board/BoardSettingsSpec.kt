@@ -12,6 +12,7 @@ object BoardSettingsSpec {
 
     val ROWS: List<Row> = listOf(
         Row(listOf("Home screen",""), "action", BoardPageLayout.ROW_KEY, BoardPageLayout.ROW_TITLE, null),
+        Row(listOf("Home screen",""), "action", BoardFirstHome.ROW_KEY, BoardFirstHome.ROW_TITLE, null),
         Row(listOf("Home screen",""), "action", "editHome", "Arrange several apps at once", null),
         Row(listOf("Home screen",""), "action", "addWidget", "Add a widget", null),
         Row(listOf("Home screen","Desktop grid","Grid"), "stepper", "gridRows", "Rows", 5, min=3, max=7),

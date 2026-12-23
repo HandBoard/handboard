@@ -56,6 +56,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
     var onBadges: () -> Unit = {}
     var onHiddenApps: () -> Unit = {}
     var onPages: () -> Unit = {}
+    var onQuickSetup: () -> Unit = {}
     var onEditHome: () -> Unit = {}
     var onAddWidget: () -> Unit = {}
     var onChooseWallpaper: () -> Unit = {}
@@ -528,10 +529,11 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
         val l = r.label.lowercase()
         return when {
             r.key == BoardPageLayout.ROW_KEY -> ({ onPages() })
+            r.key == BoardFirstHome.ROW_KEY -> ({ onQuickSetup() })
             r.key == "editHome" -> ({ hide(); onEditHome() })
             r.key == "addWidget" -> ({ hide(); onAddWidget() })
             r.key == "manageHidden" -> ({ onHiddenApps(); hide() })
-            l.contains("wallpaper") -> ({ runCatching { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }; Unit })
+            l.contains("wallpaper") -> ({ onChooseWallpaper() })
             l.contains("grant") || l.contains("notification access") -> ({ onBadges() })
             l.contains("back up") || l.contains("backup") || l.contains("export") -> ({ onBackup() })
             l.contains("restore") || l.contains("import file") -> ({ onRestore(); hide() })

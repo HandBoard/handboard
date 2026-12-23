@@ -60,7 +60,7 @@ class BoardLauncherActivity : Activity() {
     private lateinit var widgetLayer: BoardWidgetLayer
     private var widgetForHome = false                                 // the widget being added goes to the home, not to the side panel
     private var shownDefault = false                                  // the first load opens on the default page
-    private var wallIdBefore: Int? = null
+    private lateinit var quickSetup: BoardFirstHomeWindow
 
     /** Returns the current system wallpaper id, or -1 on any error. */
     private fun systemWallpaperId(): Int = try {
@@ -69,11 +69,11 @@ class BoardLauncherActivity : Activity() {
 
     /** Launches the system wallpaper picker; backs out safely if none is available. */
     private fun chooseWallpaper() {
-        wallIdBefore = systemWallpaperId()
+        prefs.edit().putInt(WALL_BEFORE, systemWallpaperId()).putLong(WALL_ASKED, System.currentTimeMillis()).apply()          // saved: the system starts the home again when the wallpaper changes
         try {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), BoardWallpaperSource.PICK_TITLE))
         } catch (_: android.content.ActivityNotFoundException) {
-            wallIdBefore = null
+            prefs.edit().remove(WALL_ASKED).remove(WALL_BEFORE).apply()
         }
     }
 
@@ -90,6 +90,7 @@ class BoardLauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val freshStart = BoardFirstHome.opensAtStart(prefs.all)               // read before anything is saved
         BoardThemes.load(prefs)
         applyNight()
         root = android.widget.FrameLayout(this)
@@ -173,11 +174,13 @@ class BoardLauncherActivity : Activity() {
         settings.setBadgesOn = { on -> prefs.edit().putBoolean("badges", on).apply(); view.badgesEnabled = on; view.invalidate() }
         settings.hiddenCount = { hiddenApps.size }
         pagesWindow = BoardPagesWindow(this, root)
+        quickSetup = BoardFirstHomeWindow(this, root)
         settings.onEditHome = { startEdit(null) }
         settings.onAddWidget = { widgetPicker.show({ i -> view.cellsFor(i.minWidth, i.minHeight) }) { i -> addHomeWidget(i) } }
         settings.onPages = { pagesWindow.open(pageOwner) }
         settings.onHiddenApps = { index.show(hiddenApps, "Hidden Apps") { app -> setHidden(app.pkg, false); loadApps() } }
         settings.onChooseWallpaper = { chooseWallpaper() }
+        settings.onQuickSetup = { settings.hide(); openQuickSetup(prefs.all.let { all -> BoardFirstHome.layoutKeys().all { (all[it] as? String).isNullOrBlank() } }) }       // nothing arranged yet (the app saves empty entries at its first start)
         BoardNotifications.onChange = { runOnUiThread { view.invalidate() } }
 
         margin = BoardMargin(this, root, appWidgetManager, appWidgetHost)
@@ -187,7 +190,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); if (key == BoardWallpaperSource.KEY.removePrefix("set:") || key == "*") applyWallpaperMode(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs(); if (key == "icons") refreshIcons(); if (key == "widgets") view.applyPrefs() }
+        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); if (key == BoardWallpaperSource.KEY.removePrefix("set:") || key == "*") applyWallpaperMode(); view.applyPrefs(); view.invalidate(); if (key == "drSort" || key == "newApps" || key == "*") loadApps(); index.applyLabelPrefs(); if (key == "icons") refreshIcons(); if (key == "widgets") view.applyPrefs() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -227,7 +230,7 @@ class BoardLauncherActivity : Activity() {
                 .onFailure { android.widget.Toast.makeText(this, "No app for web search found", android.widget.Toast.LENGTH_SHORT).show() }
         }
         settings.onPickApp = { use -> index.show(allApps, "Open an app") { app -> use(app.pkg, app.label) } }
-        view.post { handlePin(intent) }
+        view.post { handlePin(intent); if (setup != null) showQuickSetup() else if (OPENS_ON_FIRST_START && freshStart) openQuickSetup(true) }
     }
 
     // ---- "Add to home screen" of other apps (BoardPinRequests has the rules) ----
@@ -273,20 +276,64 @@ class BoardLauncherActivity : Activity() {
 
     private fun closeWindows() { pinWindow.hide(); widgetPicker.hide(); widgetBox.hide(); iconPicker.hide(); pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() }
 
+    // ---- Quick setup (BoardFirstHome has the rules) ----
+    private fun put(values: Map<String, Any?>) {
+        val e = prefs.edit()
+        for ((k, v) in values) when (v) { null -> e.remove(k); is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v) }
+        e.apply()
+    }
+
+    private fun openQuickSetup(first: Boolean) {
+        val all = prefs.all
+        val before = BoardFirstHome.snapshot(all) + (if (first) BoardFirstHome.layoutKeys().associateWith { all[it] } else emptyMap())
+        val size = BoardFirstHome.Size.values().firstOrNull { it.percent == ((all[BoardFirstHome.SIZE_KEY] as? Int) ?: 100) }
+        setup = BoardFirstHomeWindow.Setup(first, settings.getTheme(), size, before)
+        if (first) applyFirstHome(null)
+        showQuickSetup()
+    }
+
+    private fun showQuickSetup() {
+        val s = setup ?: return
+        quickSetup.show(s, settings.themes, preview = {
+            put(BoardFirstHome.writes(it.choices)); view.applyPrefs(); view.invalidate()
+            if (it.first) applyFirstHome(it.choices.apps)
+            it.choices.theme?.let { t -> if (t != settings.getTheme()) settings.setTheme(t) }        // starts the screen again; the card comes back with it
+        }) { done, keep ->
+            setup = null
+            if (!keep) {
+                put(done.before); view.applyPrefs(); loadApps()
+                if (settings.getTheme() != done.theme) settings.setTheme(done.theme)
+            }
+        }
+    }
+
+    /** Puts the first home in place: the phone's own apps for calls, messages, web and camera in the dock, common apps first. */
+    private fun applyFirstHome(apps: BoardFirstHome.Apps?) {
+        fun of(vararg i: Intent) = i.flatMap { x -> listOfNotNull(packageManager.resolveActivity(x, 0)) + packageManager.queryIntentActivities(x, 0) }.map { it.activityInfo.packageName }.distinct()
+        fun kind(c: String) = Intent(Intent.ACTION_MAIN).addCategory(c)
+        val roles = mapOf(
+            BoardFirstHome.Role.PHONE to of(Intent(Intent.ACTION_DIAL)),
+            BoardFirstHome.Role.MESSAGES to of(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:")), kind(Intent.CATEGORY_APP_MESSAGING)),
+            BoardFirstHome.Role.BROWSER to of(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)),
+            BoardFirstHome.Role.CAMERA to of(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)))
+        val common = listOf(of(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)), of(kind(Intent.CATEGORY_APP_CALENDAR)), of(kind(Intent.CATEGORY_APP_CONTACTS)), of(kind(Intent.CATEGORY_APP_EMAIL)),
+            of(kind(Intent.CATEGORY_APP_MAPS)), of(kind(Intent.CATEGORY_APP_GALLERY)), of(kind(Intent.CATEGORY_APP_MUSIC)), of(Intent(android.provider.Settings.ACTION_SETTINGS)))
+        val plan = BoardFirstHome.plan(roles, common, allApps.sortedBy { it.label.lowercase() }.map { it.pkg }, apps, view.leafSize)
+        put(mapOf("pins" to plan.dock.joinToString(","), "order" to BoardFirstHome.order(plan).joinToString(","), BoardPageLayout.SAVED_KEY to null))
+        loadApps()
+    }
+
     /** Portrait, landscape or as the system says (Settings, Home screen, Layout, Screen orientation). */
     private fun holdScreen() { val want = BoardHomePadding.orientation(prefs.getString("set:orient", null)); if (requestedOrientation != want) requestedOrientation = want }
 
     override fun onResume() {
         holdScreen()
-        wallIdBefore?.let { before ->                                        // back from the wallpaper picker
-            wallIdBefore = null
+        val asked = prefs.getLong(WALL_ASKED, 0L)
+        if (asked != 0L) {                                                     // back from the wallpaper picker, maybe after a restart, maybe only for a moment between two of its screens
             val current = BoardWallpaperSource.fromPrefs(prefs.all)
-            val next = BoardWallpaperSource.afterPicker(current, before, systemWallpaperId())
-            if (next != current) {
-                prefs.edit().putString(BoardWallpaperSource.KEY, next.label).apply()
-                applyWallpaperMode()
-                view.applyPrefs()
-            }
+            val next = BoardWallpaperSource.afterPicker(current, prefs.getInt(WALL_BEFORE, -1), systemWallpaperId())
+            if (next != current) { prefs.edit().putString(BoardWallpaperSource.KEY, next.label).apply(); applyWallpaperMode(); view.applyPrefs() }
+            if (next != current || System.currentTimeMillis() - asked !in 0..WALL_WAIT_MS) prefs.edit().remove(WALL_ASKED).remove(WALL_BEFORE).apply()
         }
         super.onResume()
         applyNight()
@@ -527,7 +574,8 @@ class BoardLauncherActivity : Activity() {
         val byToken = items.associateBy { tokenOf(it) }
         val ordered = ArrayList<BoardItem>()
         for (t in order) byToken[t]?.let { if (!ordered.contains(it)) ordered.add(it) }
-        items.forEach { if (!ordered.contains(it)) ordered.add(it) }
+        val addsNew = order.isEmpty() || BoardFirstHome.addsNew(prefs.all)       // off: an app that is not on the home yet stays in the drawer
+        items.forEach { if (!ordered.contains(it) && (addsNew || it !is AppItem)) ordered.add(it) }
         view.applyPrefs()                                // the size of the grid is needed to cut the pages
         placeItems(ordered)
         syncPages()
@@ -1060,7 +1108,8 @@ class BoardLauncherActivity : Activity() {
         super.onNewIntent(intent)
         handlePin(intent)
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
-        // Home pressed: close whatever is open; with nothing open, turn to the default page
+        // Home pressed: skip setup if open, close other windows, or go to default page
+        if (quickSetup.isOpen) { quickSetup.skip(); return }
         val open = pinWindow.isOpen || widgetPicker.isOpen || widgetBox.isOpen || iconPicker.isOpen || pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
         if (endEdit()) return
         if (open) closeWindows() else view.goToDefaultPage()
@@ -1070,6 +1119,7 @@ class BoardLauncherActivity : Activity() {
     override fun onBackPressed() {
         when {
             menu.isOpen -> menu.hide()
+            quickSetup.isOpen -> quickSetup.back()
             pinWindow.isOpen -> pinWindow.hide()
             widgetBox.isOpen -> widgetBox.hide()
             widgetPicker.isOpen -> widgetPicker.hide()
@@ -1085,7 +1135,12 @@ class BoardLauncherActivity : Activity() {
     }
 
     companion object {
-        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102; private const val REQ_BIND = 9103; private const val SHORTCUT_NAMES = "shortcutNames"
+        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102; /** The card opens by itself on a new phone only when the owner says so (plan/owner-questions.md). */
+private const val OPENS_ON_FIRST_START = false
+/** The running quick setup; a new theme starts the screen again in the middle of it. */
+private var setup: BoardFirstHomeWindow.Setup? = null
+private const val WALL_BEFORE = "wallBefore"; private const val WALL_ASKED = "wallAsked"; private const val WALL_WAIT_MS = 10 * 60_000L
+private const val REQ_BIND = 9103; private const val SHORTCUT_NAMES = "shortcutNames"
         private const val STEP_MS = 10_000L
         private const val OTHER = "\u0000"   // marks folders that a tidy step must not touch; never saved
     }
