@@ -23,7 +23,7 @@ object BoardSettingsSpec {
         Row(listOf("Home screen","Layout"), "toggle", "lock", "Lock desktop", false, live="lock"),
         Row(listOf("Home screen","Layout"), "toggle", "newApps", "Add icons for new apps", true),
         Row(listOf("Home screen","Search bar"), "select", "sbPlace", "Search bar", "None", opts=listOf("None" to "None","Top of screen" to "Top of screen","Dock, above icons" to "Dock, above icons","Dock, below icons" to "Dock, below icons")),
-        Row(listOf("Home screen","Search bar style","Look"), "select", "sbStyle", "Shape", "Pixel box", opts=listOf("Rounded" to "Rounded","Square" to "Square","Pill" to "Pill","Pixel box" to "Pixel box")),
+        Row(listOf("Home screen","Search bar style","Look"), "select", "sbStyle", "Shape", "Pixel box", opts=BoardSearchBarLook.shapes()),
         Row(listOf("Home screen","Search bar style","Look"), "color", "sbColor", "Colour", "#FFFFFF"),
         Row(listOf("Home screen","Search bar style","Look"), "slider", "sbAlpha", "Transparency", 0, min=0, max=100, unit="%"),
         Row(listOf("Home screen","Search bar style","Look"), "select", "sbLogo", "Logo", "Board", opts=listOf("Search provider" to "Search provider","Board" to "Board","None" to "None")),

@@ -140,6 +140,11 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     var onHold: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
     private var tab = BoardDrawerCategories.ALL_APPS
     private var labelLook = BoardDrawerLabelStyle.Look()
+    private var searchLook = BoardSearchBarLook.Look()
+    private var searchBox: View? = null
+    private var searchToday: android.graphics.drawable.Drawable? = null
+    private var searchTodayInk = 0
+    private var searchTodayHint = 0
 
     /** Reads how names look (Settings, App drawer, Labels); an open drawer shows it at once. */
     fun applyLabelPrefs() {
@@ -150,6 +155,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             all[BoardDrawerLabelStyle.COLOR_KEY] as? String,
             all[BoardDrawerLabelStyle.BG_KEY] as? String
         )
+        searchLook = BoardSearchBarLook.look(all)
+        restyleSearch()
         if (overlay != null) grid.invalidate()
     }
 
@@ -217,6 +224,11 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         search.background = android.graphics.drawable.GradientDrawable().apply {
             setColor(BoardTheme.field); setStroke(dp(2).toInt(), Color.BLACK)
         }
+        searchBox = search
+        searchToday = search.background
+        searchTodayInk = search.currentTextColor
+        searchTodayHint = search.currentHintTextColor
+        restyleSearch()
         val mag = BoardArt.glyphBitmap("magnifying-glass", dp(18).toInt(), ink)
         search.setCompoundDrawablesWithIntrinsicBounds(android.graphics.drawable.BitmapDrawable(act.resources, mag), null, null, null)
         search.compoundDrawablePadding = dp(8).toInt()
@@ -297,7 +309,34 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         head("Web"); row(Extra("Search the web for \"" + q.trim() + "\"", "") { searchWeb(q.trim()) })
     }
 
-    fun hide() { val o = overlay ?: return; giveBarsBack(); overlay = null; win = null; list = null; settling = false; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
+    fun hide() { val o = overlay ?: return; giveBarsBack(); searchBox = null; overlay = null; win = null; list = null; settling = false; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
+
+    private fun restyleSearch() {
+        val box = searchBox ?: return
+        if (BoardSearchBarLook.isDefault(searchLook)) {
+            box.background = searchToday
+            if (box is TextView) { box.setTextColor(searchTodayInk); box.setHintTextColor(searchTodayHint) }
+            return
+        }
+        box.background = searchBack()
+        if (box is TextView) {
+            val behind = BoardSearchBarLook.over(BoardSearchBarLook.fill(searchLook, BoardTheme.field), BoardTheme.paper)
+            val inkC = BoardSearchBarLook.ink(searchLook, behind, searchTodayInk, BoardTheme.ink, BoardTheme.paper, ::contrastRatio)
+            box.setTextColor(inkC); box.setHintTextColor(inkC)
+            if (searchLook.shape == BoardSearchBarLook.Shape.PILL) {
+                val pad = max(dp(12), BoardA11yTargets.minPx(d)).toInt()
+                box.setPadding(pad, dp(8).toInt(), pad, dp(8).toInt())
+            }
+        }
+    }
+
+    private fun searchBack(): android.graphics.drawable.Drawable {
+        val gd = android.graphics.drawable.GradientDrawable()
+        gd.setColor(BoardSearchBarLook.fill(searchLook, BoardTheme.field))
+        gd.cornerRadius = BoardSearchBarLook.radius(searchLook.shape, 10000f, d)
+        gd.setStroke(BoardSearchBarLook.stroke(searchLook.shape, d).toInt().coerceAtLeast(1), BoardTheme.line)
+        return gd
+    }
 
     private fun rect(color: Int, border: Float) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color); setStroke(border.toInt(), Color.BLACK)
