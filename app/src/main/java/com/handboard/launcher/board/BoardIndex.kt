@@ -126,6 +126,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     var settingsRows: () -> List<Extra> = { emptyList() }
     var searchWeb: (String) -> Unit = {}
     private var foundShortcuts: List<Extra>? = null
+    /** Style, columns, icon size and names (Settings, App drawer), read when the drawer opens. */
+    var look: () -> BoardDrawerLook.Look = { BoardDrawerLook.Look() }
     /** The category of an app, for the tabs; null keeps the drawer without tabs. */
     var categoryOf: ((BoardApp) -> String)? = null
     /** An app was held: the app and the place on the screen. */
@@ -167,12 +169,19 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         scrim.setBackgroundColor(BoardTheme.scrim)
         scrim.setOnClickListener { hide() }
 
+        val l = look()
+        val frame = BoardDrawerLook.frame(l.style)
         val win = LinearLayout(act)
         win.orientation = LinearLayout.VERTICAL
         win.background = BoardKitArt.window(d, room = 0f) ?: rect(paper, dp(2))
         win.setOnClickListener { } // swallow
-        val lp = FrameLayout.LayoutParams((root.width * 0.84f).toInt().coerceAtLeast(dp(360).toInt()),
-            (root.height * 0.86f).toInt())
+        win.background?.alpha = frame.alpha
+        if (l.style == BoardDrawerLook.Style.FULL) {                    // clear of the clock and of the bar at the bottom
+            val bars = androidx.core.view.ViewCompat.getRootWindowInsets(root)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            win.setPadding(0, bars?.top ?: 0, 0, bars?.bottom ?: 0)
+        }
+        val lp = FrameLayout.LayoutParams((root.width * frame.width).toInt().coerceAtLeast(dp(360).toInt()),
+            (root.height * frame.height).toInt())
         lp.gravity = Gravity.CENTER
         win.layoutParams = lp
 
@@ -208,7 +217,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scrim) { _, insets ->      // the list ends above the keyboard
             val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
             val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
-            val h = if (ime > 0) root.height - ime - top - dp(8).toInt() else (root.height * 0.86f).toInt()
+            val h = if (ime > 0) root.height - ime - top - dp(8).toInt() else (root.height * frame.height).toInt()
             if (lp.height != h) { lp.height = h; lp.gravity = if (ime > 0) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER; lp.topMargin = if (ime > 0) top else 0; win.layoutParams = lp }
             insets
         }
@@ -219,6 +228,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         })
 
         grid = IndexGrid(act)
+        grid.look = l
         tab = startTab
         if (full) tabRow { grid.setApps(inTab()); search.text.clear() }?.let { win.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
         val scroll = ScrollView(act); scroll.isFillViewport = true
@@ -306,6 +316,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     /** A grid of Board app tiles, crisp, with tap-to-launch and live filtering. */
     @SuppressLint("ViewConstructor")
     inner class IndexGrid(ctx: android.content.Context) : View(ctx) {
+        var look: BoardDrawerLook.Look = BoardDrawerLook.Look()
         private var apps: List<BoardApp> = emptyList()
         private var shown: List<BoardApp> = emptyList()
         var onLaunch: (BoardApp) -> Unit = {}
@@ -317,8 +328,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             override fun onLongPress(e: MotionEvent) { at(e)?.let { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onHeld(it, e.rawX, e.rawY) } }
         })
         private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER }
-        private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
-        private var cols = 1
+        private var cellW = dp(96)                       // a chosen number of columns shares the whole width
+        private var cols = 1; private var iconSize = dp(56); private var rowH = dp(92)
         private val hitRects = ArrayList<Pair<RectF, BoardApp>>()
         private val a11y = BoardTileA11y(this, { hitRects }) { app -> onLaunch(app) }
         init { androidx.core.view.ViewCompat.setAccessibilityDelegate(this, a11y) }
@@ -335,25 +346,30 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
         override fun onMeasure(w: Int, h: Int) {
             val width = MeasureSpec.getSize(w)
-            cols = max(1, (width / cellW).toInt())
+            cols = BoardDrawerLook.columns(look, width.toFloat(), dp(96)).coerceAtLeast(1)
+            cellW = if (look.columns > 0) width / cols.toFloat() else dp(96)
+            iconSize = BoardDrawerLook.icon(look, dp(56), cellW)
+            rowH = BoardDrawerLook.rowHeight(look, iconSize, d)
             val rows = (shown.size + cols - 1) / cols
-            setMeasuredDimension(width, max(dp(10).toInt(), rows * cellH.toInt() + dp(12).toInt()))
+            setMeasuredDimension(width, max(dp(10).toInt(), rows * rowH.toInt() + dp(12).toInt()))
         }
 
         override fun onDraw(canvas: Canvas) {
             hitRects.clear()
-            val width = width; val pad = (width - cols * cellW) / 2
+            val width = width; val pad = (width - cols * cellW) / 2f
             shown.forEachIndexed { i, app ->
                 val c = i % cols; val r = i / cols
                 val cx = pad + c * cellW + cellW / 2
-                val top = dp(6) + r * cellH
-                val tl = cx - tile / 2
-                BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, tl, top, tile, tile)
+                val top = dp(6) + r * rowH
+                val tl = cx - iconSize / 2
+                BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, tl, top, iconSize, iconSize)
+                if (look.labels) {
                 txt.textSize = dp(12); txt.color = ink
                 wrap2(app.label, cellW - dp(8)).forEachIndexed { li, ln ->
-                    canvas.drawText(ln, cx, top + tile + dp(14) + li * dp(13), txt)
+                    canvas.drawText(ln, cx, top + iconSize + dp(14) + li * dp(13), txt)
                 }
-                hitRects.add(RectF(cx - cellW / 2, top, cx + cellW / 2, top + cellH) to app)
+                }
+                hitRects.add(RectF(cx - cellW / 2, top, cx + cellW / 2, top + rowH) to app)
             }
             a11y.drawn()
         }

@@ -169,6 +169,8 @@ class BoardLauncherActivity : Activity() {
         index.shortcuts = { allApps.flatMap { app -> shortcutsFor(app.pkg).map { (label, go) -> BoardIndex.Extra(label, app.label, go) } } }
         index.settingsRows = { BoardSettingsSpec.ROWS.filter { it.type != "info" && it.type != "action" && BoardLive.shown(it.type, it.key, false) }.map { r -> BoardIndex.Extra(r.label, r.path.first()) { settings.openAt(r) } } }
         index.categoryOf = { app -> categoryOf(app.pkg) }
+        index.look = { BoardDrawerLook.look(prefs.getString("set:drStyle", null), prefs.getInt("set:drCols", 0), prefs.getInt("set:drIconSize", 100), prefs.getBoolean("set:drLabel", true)) }
+        index.look = { BoardDrawerLook.look(prefs.getString("set:drStyle", null), prefs.getInt("set:drCols", 0), prefs.getInt("set:drIconSize", 100), prefs.getBoolean("set:drLabel", true)) }
         index.onHold = { app, x, y ->
             menu.show(app, x, y, shortcutsFor(app.pkg), listOf("Change category" to {
                 settings.choose("Category of ${app.label}", BoardDrawerCategories.systemCategories(), categoryOf(app.pkg)) { c ->

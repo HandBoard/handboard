@@ -140,7 +140,7 @@ object BoardSettingsSpec {
         Row(listOf("App drawer","Drawer"), "select", "drStyle", "Style", "Card", opts=listOf("Card" to "Card","Transparent" to "Transparent","Full screen" to "Full screen")),
         Row(listOf("App drawer","Drawer"), "select", "drScroll", "Scroll direction", "Vertical", opts=listOf("Vertical" to "Vertical","Horizontal" to "Horizontal")),
         Row(listOf("App drawer","Drawer app grid","Grid"), "stepper", "drRows", "Rows", 6, min=3, max=12),
-        Row(listOf("App drawer","Drawer app grid","Grid"), "stepper", "drCols", "Columns", 6, min=3, max=12),
+        Row(listOf("App drawer","Drawer app grid","Grid"), "stepper", "drCols", "Columns (0 = automatic)", 0, min=0, max=12),
         Row(listOf("App drawer","Icon layout","Icons"), "slider", "drIconSize", "Icon size", 100, min=50, max=150, unit="%"),
         Row(listOf("App drawer","Icon layout","Labels"), "toggle", "drLabel", "Show labels", true),
         Row(listOf("App drawer","Icon layout","Labels"), "select", "drLabelSize", "Label size", "Medium", opts=listOf("Small" to "Small","Medium" to "Medium","Large" to "Large")),
