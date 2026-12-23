@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.64.0 — Quick setup, and picking a wallpaper now works in one go** (settings, Home screen, Quick setup: pick a theme and the size of your icons while your real home screen changes behind the card. Done keeps it, Skip puts everything back as it was).
 - **v0.63.0 — Your own wallpaper behind the home screen** (settings, Home screen, Choose wallpaper opens the wallpaper picker of your phone, and what you choose shows behind your icons, the dock and the drawer. Wallpaper source switches between it and the built-in one. Names stay readable on any photo, and dimming works on both).
 - **v0.62.0 — Add to home screen: shortcuts from other apps on your home** (add to home screen: shortcuts from other apps on your home).
 - **v0.61.0 — Widgets with room, round corners and a frame** (Settings, Widgets, Look: padding, corner radius and frame for every widget).
