@@ -26,7 +26,8 @@ object BoardAppFilter {
             var draw: String? = null
             for (a in attr.findAll(m.groupValues[1])) {
                 val v = a.groups[3]?.value ?: a.groups[4]?.value ?: ""
-                when (a.groupValues[1]) {
+                val keyName = a.groupValues[1].removePrefix("android:")
+                when (keyName) {
                     "component" -> comp = v
                     "drawable" -> draw = v
                 }

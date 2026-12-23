@@ -259,6 +259,33 @@ object BoardArt {
 
     fun clearCache() { tileCache.values.forEach { it.recycle() }; tileCache.clear() }
 
+    /** The shape chosen in Settings, Look and feel, Icon style. THEME draws the tiles as they are. */
+    var iconShape: BoardIconShape.Shape = BoardIconShape.Shape.THEME
+        set(v) { if (field != v) { field = v; shapes.clear() } }
+    private val shapes = HashMap<Long, android.graphics.Path>()                 // the outline for every tile size on screen
+    private val shapeEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.BLACK }
+
+    private fun shapeFor(w: Float, h: Float): android.graphics.Path = shapes.getOrPut(w.toRawBits().toLong() shl 32 or h.toRawBits().toLong()) {
+        if (shapes.size > 24) shapes.clear()                                     // sizes that a slider ran through
+        val pts = BoardIconShape.outline(iconShape); val p = android.graphics.Path()
+        for (i in pts.indices step 2) { val x = (pts[i] * w).toFloat(); val y = ((h - w) / 2 + pts[i + 1] * w).toFloat(); if (i == 0) p.moveTo(x, y) else p.lineTo(x, y) }
+        p.close(); p
+    }
+
+    /** Draws a tile in the chosen shape: a little bigger than the shape, so the square frame of the tile is outside, and with an edge of its own. */
+    fun clipped(canvas: Canvas, left: Float, top: Float, w: Float, h: Float, grow: Float = GROW, body: () -> Unit) {
+        if (iconShape == BoardIconShape.Shape.THEME) { body(); return }
+        val p = shapeFor(w, h); val at = canvas.save()
+        canvas.translate(left, top)
+        val inside = canvas.save()
+        canvas.clipPath(p); canvas.scale(grow, grow, w / 2, h / 2); canvas.translate(-left, -top)
+        body()
+        canvas.restoreToCount(inside)
+        shapeEdge.strokeWidth = maxOf(1f, w / 34f); canvas.drawPath(p, shapeEdge)
+        canvas.restoreToCount(at)
+    }
+    private const val GROW = 1.12f
+
     // ---- real installed apps: quantise the app icon into a Board tile ----
     private fun cutCell(x: Int, y: Int) = min(x, C - 1 - x) + min(y, R - 1 - y) < 2
     private fun insideCell(x: Int, y: Int) = x in 0 until C && y in 0 until R && !cutCell(x, y)
@@ -340,10 +367,12 @@ object BoardArt {
 
     /** One drawn icon with the icon treatment of the theme. */
     fun drawGlyphTile(canvas: Canvas, name: String, left: Float, top: Float, w: Float, h: Float) {
-        TILE_PAINT.colorFilter = BoardKitArt.tileFilter()
-        drawTile(canvas, name, left, top, w, h)
-        TILE_PAINT.colorFilter = null
-        BoardKitArt.tileShine(canvas, left, top, w, h)
+        clipped(canvas, left, top, w, h) {
+            TILE_PAINT.colorFilter = BoardKitArt.tileFilter()
+            drawTile(canvas, name, left, top, w, h)
+            TILE_PAINT.colorFilter = null
+            BoardKitArt.tileShine(canvas, left, top, w, h)
+        }
     }
 
     fun drawApp(canvas: Canvas, label: String, pkg: String, icon: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
@@ -355,11 +384,13 @@ object BoardArt {
             return
         }
         val g = own ?: knownGlyph(label)
-        TILE_PAINT.colorFilter = BoardKitArt.tileFilter()          // the style kit's icon treatment; null for the older themes
-        if (g != null) drawTile(canvas, g, left, top, w, h)
-        else drawRealTile(canvas, pkg, icon, left, top, w, h)
-        TILE_PAINT.colorFilter = null
-        BoardKitArt.tileShine(canvas, left, top, w, h)
+        clipped(canvas, left, top, w, h) {
+            TILE_PAINT.colorFilter = BoardKitArt.tileFilter()          // the style kit's icon treatment; null for the older themes
+            if (g != null) drawTile(canvas, g, left, top, w, h)
+            else drawRealTile(canvas, pkg, icon, left, top, w, h)
+            TILE_PAINT.colorFilter = null
+            BoardKitArt.tileShine(canvas, left, top, w, h)
+        }
     }
 
     // Map real installed apps to the styled Board glyph set (keyword -> APPS key). Specific first.

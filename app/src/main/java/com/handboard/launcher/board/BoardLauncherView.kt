@@ -136,6 +136,7 @@ class BoardLauncherView(context: Context) : View(context) {
         dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
         dockBgOn = p.getBoolean("set:dockBgOn", true)
         homeLocked = p.getBoolean("set:lock", false)
+        BoardArt.iconShape = BoardIconShape.parse(p.getString("set:icShape", null))
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
@@ -1056,7 +1057,8 @@ class BoardLauncherView(context: Context) : View(context) {
         }
     }
 
-    private fun drawFolderTile(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) {
+    private fun drawFolderTile(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) = BoardArt.clipped(canvas, x, y, w, h, 1f) { drawFolderFace(canvas, folder, x, y, w, h) }
+    private fun drawFolderFace(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) {
         // cream field + black edge + 1px bevel (highlight top-left, shade bottom-right) + 2x2 mini previews
         fill.shader = null; fill.color = case; canvas.drawRect(x + px1, y + px1, x + w - px1, y + h - px1, fill)
         fill.color = hiTok; canvas.drawRect(x + px1, y + px1, x + w - px1, y + 2 * px1, fill); canvas.drawRect(x + px1, y + px1, x + 2 * px1, y + h - px1, fill)
@@ -1271,7 +1273,8 @@ class BoardLauncherView(context: Context) : View(context) {
         var t = s; while (t.isNotEmpty() && txt.measureText("$t…") > maxW) t = t.dropLast(1); return "$t…"
     }
 
-    private fun invertTile(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
+    private fun invertTile(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) = BoardArt.clipped(canvas, x, y, w, h) { invertFace(canvas, x, y, w, h) }
+    private fun invertFace(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             val p = Paint(); p.blendMode = android.graphics.BlendMode.DIFFERENCE; p.color = Color.WHITE; canvas.drawRect(x, y, x + w, y + h, p)
         } else { fill.shader = null; fill.color = Color.argb(70, 0, 0, 0); canvas.drawRect(x, y, x + w, y + h, fill) }

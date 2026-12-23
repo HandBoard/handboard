@@ -9,7 +9,7 @@ object BoardLive {
     val KEYS = setOf(
         "lock", "wpDim", "wpDimAmt", "homeIconSize", "homeLabelSize", "homeLabelLines", "homeLabelColor", "homeLabelShadow", "homeLabelBg",
         "iconPack", "dockIconSize", "dockBgOn", "drSort", "still", "haptics", "gSwUp", "gSwDown", "gSw2Up", "gSw2Down", "gPinchIn", "gPinchOut",
-        "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize"
+        "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape"
     )
 
     /** Handled by the launcher itself, not through a set: key. */

@@ -179,7 +179,7 @@ object BoardSettingsSpec {
         Row(listOf("Look and feel","Icon style","Icon pack"), "toggle", "icTheme", "Themed icons", false),
         Row(listOf("Look and feel","Icon style","Icon pack"), "toggle", "icNorm", "Normalise legacy icons", true),
         Row(listOf("Look and feel","Icon style","Icon pack"), "toggle", "icCache", "Keep icon cache", true),
-        Row(listOf("Look and feel","Icon style","Shape"), "select", "icShape", "Adaptive icon shape", "Pixel tile", opts=listOf("System default" to "System default","Circle" to "Circle","Squircle" to "Squircle","Rounded square" to "Rounded square","Square" to "Square","Teardrop" to "Teardrop","Pixel tile" to "Pixel tile")),
+        Row(listOf("Look and feel","Icon style","Shape"), "select", "icShape", "Adaptive icon shape", "theme", opts=BoardIconShape.options()),
         Row(listOf("Look and feel","Icon style","Shape"), "color", "icBg", "Legacy icon background", "#FFFFFF"),
         Row(listOf("Look and feel","Icon style","Shape"), "slider", "icPad", "Legacy icon padding", 8, min=0, max=30, unit="%"),
         Row(listOf("Look and feel","Icon style","Shape"), "select", "icLegacy", "Legacy icon style", "Rounded", opts=listOf("Plain" to "Plain","Rounded" to "Rounded","Shadow" to "Shadow")),
