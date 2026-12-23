@@ -120,6 +120,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
     inner class FolderBar(ctx: android.content.Context, val title: String, val onClose: () -> Unit, val onTitle: () -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
+        private val titleInk = BoardLookFeel.title(ink, BoardLookFeel.now.accent, case, ::contrastRatio)
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
@@ -131,6 +132,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
             closeRect.set(dp(10), cy, dp(10) + s, cy + s)
             p.style = Paint.Style.STROKE; p.strokeWidth = 2f; c.drawRect(closeRect, p); p.style = Paint.Style.FILL
             tp.textSize = dp(13); val tw = tp.measureText(title)
+            tp.color = titleInk
             c.drawText(title, w / 2, h / 2 + dp(4), tp)
             stripes(c, dp(10) + s + dp(10), w / 2 - tw / 2 - dp(10), h)
             stripes(c, w / 2 + tw / 2 + dp(10), w - dp(10), h)
@@ -168,7 +170,7 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
                 val cx = pad + (i % cols) * cellW + cellW / 2; val top = dp(6) + (i / cols) * cellH
                 BoardArt.drawApp(c, app.label, app.pkg, app.icon, cx - tile / 2, top, tile, tile)
                 if (look.labels) {
-                    txt.textSize = dp(12) * look.labelScale; var name = app.label
+                    txt.textSize = BoardLookFeel.textSize(dp(12) * look.labelScale, BoardLookFeel.now.scale, dp(16)); txt.typeface = BoardHomeIconStyle.family(BoardLookFeel.now.font)?.let { Typeface.create(it, Typeface.NORMAL) } ?: uiFont; var name = app.label
                     while (name.length > 2 && txt.measureText(name) > cellW - dp(6)) name = name.dropLast(if (name.endsWith("…")) 2 else 1) + "…"
                     c.drawText(name, cx, top + tile + dp(2) + dp(12) * look.labelScale, txt)
                 }

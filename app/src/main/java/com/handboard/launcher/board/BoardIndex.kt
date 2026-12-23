@@ -125,6 +125,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
 
     val isOpen get() = overlay != null
     private var title = "All Apps"
+    private var titleBarRef: TitleBar? = null
+    private var nameFont = uiFont                        // of the names under the icons (Settings, Look and feel, Text)
     /** Something search can find besides apps: what it says, where it belongs, what a tap does. */
     class Extra(val label: String, val place: String, val run: () -> Unit)
     /** App shortcuts, read off the main thread when a search starts. */
@@ -157,6 +159,9 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         )
         searchLook = BoardSearchBarLook.look(all)
         restyleSearch()
+        nameFont = BoardHomeIconStyle.family(BoardLookFeel.now.font)?.let { Typeface.create(it, Typeface.NORMAL) } ?: uiFont
+        titleBarRef?.titleInk = BoardLookFeel.title(ink, BoardLookFeel.now.accent, case, ::contrastRatio)
+        titleBarRef?.invalidate()
         if (overlay != null) grid.invalidate()
     }
 
@@ -172,7 +177,9 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             for (t in tabs) row.addView(android.widget.TextView(act).apply {
                 val on = t == tab
                 text = t; typeface = uiFont; textSize = 14f; gravity = Gravity.CENTER; isSelected = on; contentDescription = t
-                setTextColor(if (on) paper else ink); background = rect(if (on) ink else paper, dp(1.5f))
+                val mark = BoardLookFeel.now.accent ?: ink                 // the chosen tab wears the accent colour
+                setTextColor(if (!on) ink else if (contrastRatio(Color.WHITE, mark) >= contrastRatio(Color.BLACK, mark)) (if (mark == ink) paper else Color.WHITE) else Color.BLACK)
+                background = rect(if (on) mark else paper, dp(1.5f))
                 minHeight = dp(BoardA11yTargets.MIN_TARGET_DP).toInt(); minWidth = dp(BoardA11yTargets.MIN_TARGET_DP).toInt(); setPadding(dp(14).toInt(), 0, dp(14).toInt(), 0)
                 setOnClickListener { tab = t; fill(); pick(t) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6).toInt() })
@@ -214,7 +221,9 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         win.layoutParams = lp
 
         // title bar: close box + pinstripes + centered "All Apps"
-        win.addView(TitleBar(act) { hide() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28).toInt()))
+        val tb = TitleBar(act) { hide() }
+        titleBarRef = tb
+        win.addView(tb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28).toInt()))
 
         // search field: inset recessed field with a magnifier glyph
         val search = EditText(act)
@@ -347,6 +356,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     inner class TitleBar(ctx: android.content.Context, val onClose: () -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
+        var titleInk = BoardLookFeel.title(ink, BoardLookFeel.now.accent, case, ::contrastRatio)
         private val closeRect = RectF()
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
@@ -357,6 +367,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             val s = dp(14); val cy = (h - s) / 2
             closeRect.set(dp(10), cy, dp(10) + s, cy + s)
             p.style = Paint.Style.STROKE; p.strokeWidth = 2f; c.drawRect(closeRect, p); p.style = Paint.Style.FILL
+            tp.color = titleInk
             tp.textSize = dp(13); val title = this@BoardIndex.title; val tw = tp.measureText(title)
             c.drawText(title, w / 2, h / 2 + dp(4), tp)
             stripes(c, dp(10) + s + dp(10), w / 2 - tw / 2 - dp(10), h)
@@ -437,9 +448,12 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private val back = Paint(Paint.ANTI_ALIAS_FLAG); private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = d; color = Color.BLACK }
         /** The name under an icon, in the chosen size, lines, colour and background (Settings, App drawer, Labels). */
         private fun drawName(canvas: Canvas, name: String, cx: Float, base: Float) {
-            val st = labelLook; val step = dp(13) * st.scale
-            txt.textSize = dp(12) * st.scale; txt.color = BoardDrawerLabelStyle.ink(st.color, st.background, ink, ink)
+            val st = labelLook
+            val size = dp(12) * st.scale; txt.typeface = nameFont
+            txt.textSize = BoardLookFeel.textSize(size, BoardLookFeel.now.scale, BoardLookFeel.room(rowH - iconSize - dp(4), BoardDrawerLabelStyle.lines(st.lines, 2)))
+            val step = dp(13) * st.scale * txt.textSize / size
             val lines = wrap2(name, cellW - dp(8)).let { l -> if (BoardDrawerLabelStyle.lines(st.lines, 2) == 1 && l.size > 1) listOf(ellipsize(name, cellW - dp(8))) else l }
+            txt.color = BoardDrawerLabelStyle.ink(st.color, st.background, ink, ink)
             if (st.background != BoardDrawerLabelStyle.Background.NONE) {
                 val half = lines.maxOf { txt.measureText(it) } / 2 + dp(5); val top = base - dp(11) * st.scale; val bottom = base + (lines.size - 1) * step + dp(4)
                 val round = BoardDrawerLabelStyle.radius(st.background, step + dp(2))

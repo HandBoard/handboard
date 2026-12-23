@@ -156,6 +156,7 @@ class BoardLauncherView(context: Context) : View(context) {
         badgePos = p.getString("set:badgePos", "tr") ?: "tr"
         labelBg = p.getString("set:homeLabelBg", "None") ?: "None"
         iconScale = (p.getInt("set:homeIconSize", 100).coerceIn(50, 150)) / 100f
+        BoardLookFeel.load(p.all)                 // accent, font and text size of the whole launcher
         labelScale = when (p.getString("set:homeLabelSize", "Medium")) { "Small" -> 0.85f; "Large" -> 1.2f; else -> 1f }
         dockScale = (p.getInt("set:dockIconSize", 100).coerceIn(50, 150)) / 100f
         dimAlpha = BoardDim.alpha(p.getBoolean("set:wpDim", false), p.getInt("set:wpDimAmt", 20))
@@ -166,7 +167,7 @@ class BoardLauncherView(context: Context) : View(context) {
         invalidate()
         iconUp = BoardIconSwipe.parse(p.getString(BoardIconSwipe.UP_KEY, null)); iconDown = BoardIconSwipe.parse(p.getString(BoardIconSwipe.DOWN_KEY, null))
         jiggles = p.getBoolean("set:jiggle", true)
-        labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
+        labelFont = BoardHomeIconStyle.family(BoardLookFeel.fontFor(p.getString("set:homeLabelFont", null), BoardLookFeel.now))?.let { Typeface.create(it, Typeface.NORMAL) }
         folderPreview = p.getString("set:fPreview", null); folderBack = BoardFolderStyle.shape(p.getString("set:fBg", null))
         folderAlpha = BoardFolderStyle.alpha(p.getInt("set:fBgAlpha", 0)); folderScale = p.getInt("set:fIconScale", BoardFolderStyle.FULL_SCALE)
         readDockLabels(p); dockSetup = BoardDockRules.setup(p.all); dockPage = BoardDockRules.clampPage(dockPage, dockSetup.pages); if (width == 0) dockOut = BoardDockRules.slide(dockSetup.shown)
@@ -1215,13 +1216,15 @@ class BoardLauncherView(context: Context) : View(context) {
         if (width == 0 || reduceMotion) { dockLabelSpring.start(to, to, now); dockLabelSpring.step(now + BoardTidySpring.DURATION_MS) }
         else if (look.shown != dockLabels.shown) { if (dockLabelSpring.running) dockLabelSpring.retarget(to, now) else dockLabelSpring.start(dockLabelSpring.value, to, now) }
         dockLabels = look
-        dockLabelPaint.typeface = BoardHomeIconStyle.family(look.font)?.let { Typeface.create(it, Typeface.NORMAL) } ?: uiFont
+        val dk = look.font
+        dockLabelPaint.typeface = BoardHomeIconStyle.family(BoardLookFeel.fontFor(dk, BoardLookFeel.now))?.let { Typeface.create(it, Typeface.NORMAL) } ?: uiFont
     }
     /** A pin in its slot: the icon, smaller when its name stands under it. */
     private fun drawPin(canvas: Canvas, app: BoardApp, x: Float, y: Float, w: Float, h: Float) {
         val t = dockLabelSpring.value
         if (t <= 0f) { tileFor(canvas, app, x, y, w, h); return }
-        val gap = dp(3); val size = BoardDockLabels.textSize(dp(11) * minOf(fontScale, 1.3f), h, h, gap)
+        val gap = dp(3); val want = dp(11) * minOf(fontScale, 1.3f)
+        val size = BoardDockLabels.textSize(BoardLookFeel.textSize(want, BoardLookFeel.now.scale, Float.MAX_VALUE), h, h, gap)
         val high = BoardDockLabels.icon(h, BoardDockLabels.labelled(h, h, size, gap), t); val wide = high * w / h
         tileFor(canvas, app, x + (w - wide) / 2, y, wide, high)
         val ink = BoardDockLabels.ink(dockLabels.color, BoardTheme.railInk)
@@ -1269,7 +1272,7 @@ class BoardLauncherView(context: Context) : View(context) {
         for (i in 0 until n) {
             val o = (i - (n - 1) / 2f) * step; fill.shader = null
             fill.color = line; canvas.drawCircle(if (upright) cx else cx + o, if (upright) cy + o else cy, r + px1, fill)
-            fill.color = if (i == dockPage) BoardTheme.rubric else Color.WHITE; canvas.drawCircle(if (upright) cx else cx + o, if (upright) cy + o else cy, r, fill)
+            fill.color = if (i == dockPage) BoardLookFeel.now.accent ?: BoardTheme.rubric else Color.WHITE; canvas.drawCircle(if (upright) cx else cx + o, if (upright) cy + o else cy, r, fill)
         }
         val half = maxOf(dp(24), n * step / 2); val t = dp(24)
         hits.add(0, Hit(if (upright) RectF(cx - dp(12), cy - half, cx + t, cy + half) else RectF(cx - half, cy - t, cx + half, cy + dp(9)), null, null, {
@@ -1395,10 +1398,14 @@ class BoardLauncherView(context: Context) : View(context) {
 
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
         val own = labelFont ?: return drawLabelIn(canvas, name, cx, top, maxW)
-        txt.typeface = own; drawLabelIn(canvas, name, cx, top, maxW); txt.typeface = uiFont
+        txt.typeface = own
+        drawLabelIn(canvas, name, cx, top, maxW); txt.typeface = uiFont
     }
     private fun drawLabelIn(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
-        txt.textAlign = Paint.Align.CENTER; txt.textSize = BoardFontScale.scaled(dp(12), fontScale) * labelScale
+        val today = BoardFontScale.scaled(dp(12), fontScale) * labelScale
+        val a = currentLayout()                                       // names grow into the free space above the next row, not over it
+        txt.textAlign = Paint.Align.CENTER; txt.textSize = BoardLookFeel.textSize(today, BoardLookFeel.now.scale, BoardLookFeel.room(dp(a.pitch - a.th - 8), labelLines))
+        val fontScale = fontScale * txt.textSize / today
         val tint = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->
             val baseline = top + dp(11) * fontScale + i * dp(13) * fontScale
@@ -1452,6 +1459,6 @@ class BoardLauncherView(context: Context) : View(context) {
         val n = screens; val r = dp(3); val g = dp(10)
         val cx0 = a.left + (width - dp(a.left)) / 2 - n * g / 2
         val y = height - dp(a.underRail) - dp(10)
-        for (i in 0 until n) { fill.shader = null; fill.color = if (i == page) Color.WHITE else Color.argb(90, 255, 255, 255); canvas.drawCircle(cx0 + i * g + g / 2, y, r, fill) }
+        for (i in 0 until n) { fill.shader = null; fill.color = if (i == page) BoardLookFeel.now.accent ?: Color.WHITE else Color.argb(90, 255, 255, 255); canvas.drawCircle(cx0 + i * g + g / 2, y, r, fill) }
     }
 }
