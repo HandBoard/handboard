@@ -11,8 +11,8 @@ android {
         applicationId = "com.handboard.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 73
-        versionName = "0.65.0"
+        versionCode = 74
+        versionName = "0.66.0"
     }
 
     buildTypes {

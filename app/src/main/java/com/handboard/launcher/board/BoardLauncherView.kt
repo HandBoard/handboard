@@ -187,6 +187,7 @@ class BoardLauncherView(context: Context) : View(context) {
         badgePlaces = BoardBadgePlaces.places(p.all)
         wallMode = BoardWallpaperSource.fromPrefs(p.all)
         pageFx = BoardPageFx.fromPrefs(p.all)
+        marks = BoardPageIndicator.look(p.all); marksPlaced = p.contains(BoardPageIndicator.POS_KEY)
         pageSpeed = BoardPageFx.level(p.all[BoardPageFx.SPEED_KEY])
         val ink = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: this.ink
         labelPlate = BoardWallpaperSource.plate(ink, BoardTheme.paper, BoardTheme.ink, ::contrastRatio)
@@ -551,7 +552,7 @@ class BoardLauncherView(context: Context) : View(context) {
         a11y.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
     private var lastA11yKey = ""
     private fun syncA11y() {
-        val key = "$page/${hits.size}/$toastFocus"
+        val key = "$page/${hits.size}/$toastFocus/$screens/${marks.style}/${marksHit.top}"
         if (key != lastA11yKey) { lastA11yKey = key; a11y.invalidateRoot() }
     }
     private fun a11yApp(h: Hit): BoardApp? = h.app ?: (h.item as? AppItem)?.app
@@ -572,11 +573,14 @@ class BoardLauncherView(context: Context) : View(context) {
             if (covered) return INVALID_ID
             if (toastFocus && toastAction.contains(x, y)) return UNDO_NODE
             val i = hits.indexOfFirst { it.rect.contains(x, y) }
-            return if (i >= 0) i else INVALID_ID
+            return if (i >= 0) i else if (marksHit.contains(x, y)) PAGES_NODE else INVALID_ID
         }
         override fun getVisibleVirtualViews(ids: MutableList<Int>) {
             if (covered) return
+            val top = marks.place == BoardPageIndicator.Place.TOP
+            if (top && !marksHit.isEmpty) ids.add(PAGES_NODE)
             for (i in hits.indices) ids.add(i)
+            if (!top && !marksHit.isEmpty) ids.add(PAGES_NODE)
             if (toastFocus) ids.add(UNDO_NODE)     // after every tile, dock item and key: their ids and order stay
         }
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
@@ -586,6 +590,15 @@ class BoardLauncherView(context: Context) : View(context) {
                 node.isClickable = true; node.isFocusable = true
                 if (toastFocus) node.setBoundsInParent(toastBounds) else node.setBoundsInParent(Rect(0, 0, 1, 1))
                 node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+                return
+            }
+            if (id == PAGES_NODE) {
+                node.contentDescription = BoardPageIndicator.spoken(page, screens); node.className = "android.widget.Button"
+                node.isClickable = true; node.isFocusable = true; node.isScrollable = true
+                val b = Rect(); marksHit.round(b); if (b.isEmpty) b.set(0, 0, 1, 1); node.setBoundsInParent(b)
+                node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+                if (page < screens - 1) node.addAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD)
+                if (page > 0) node.addAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD)
                 return
             }
             val h = hits.getOrNull(id)
@@ -610,6 +623,11 @@ class BoardLauncherView(context: Context) : View(context) {
                 toast = triggerUndoToastTap(s, android.os.SystemClock.uptimeMillis())
                 commitUndoToast(); invalidate()
                 return true
+            }
+            if (id == PAGES_NODE) {
+                val to = when (action) { AccessibilityNodeInfoCompat.ACTION_CLICK -> (page + 1) % screens; AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD -> page + 1; AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD -> page - 1; else -> return false }
+                if (to !in 0 until screens || to == page) return false
+                startPage(to, if (to > page) 1 else -1); return true
             }
             val h = hits.getOrNull(id) ?: return false
             val app = a11yApp(h)
@@ -638,6 +656,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private companion object {
         /** Screen-reader id of the Undo key on the toast: above every tile, dock and key id. */
         const val UNDO_NODE = 1_000_000
+        const val PAGES_NODE = 1_000_001
         const val SWIPE_UP = 0x01000001; const val SWIPE_DOWN = 0x01000002
     }
 
@@ -857,7 +876,7 @@ class BoardLauncherView(context: Context) : View(context) {
             haptic()
             pressed = null; invalidate()
         } else if (h == null && !edit.isActive) {
-            haptic()
+            haptic(); scrubs = false
             onEmptyLongPress()
         }
     }
@@ -901,8 +920,13 @@ class BoardLauncherView(context: Context) : View(context) {
                 pressed = downHit?.takeIf { it.app != null || it.item != null }?.rect
                 if (pressed != null) invalidate()
                 handler.postDelayed(pickup, 420)
+                scrubs = downHit == null && !edit.isActive && marksHit.contains(e.x, e.y)
             }
             MotionEvent.ACTION_MOVE -> {
+                if (scrubs && !moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
+                    if (abs(e.x - downX) > abs(e.y - downY)) { moved = true; handler.removeCallbacks(pickup) } else scrubs = false          // up and down stay what they are
+                }
+                if (scrubs) { if (moved) scrubTo(e.x); return true }
                 if (pickedUp) {
                     far = maxOf(far, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()))
                     if (BoardLock.follows(homeLocked)) {
@@ -932,6 +956,7 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(pickup)
+                if (scrubs) { scrubTo(e.x); scrubs = false; moved = false; if (reduceMotion) thumb = -1f; return true }
                 if (pickedUp) {
                     when (BoardLock.onRelease(homeLocked, maxOf(far, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble())), slop.toDouble())) {
                         // held in place -> context menu (apps) or open (folder)
@@ -982,7 +1007,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; dragApp = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { if (swipesDock) { swipesDock = false; releaseDock(0f) }; endIconSwipe(0f, 0f, 0f, 0f, false); letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { scrubs = false; thumb = -1f; if (swipesDock) { swipesDock = false; releaseDock(0f) }; endIconSwipe(0f, 0f, 0f, 0f, false); letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
         }
         return true
     }
@@ -1093,7 +1118,7 @@ class BoardLauncherView(context: Context) : View(context) {
             if (dockOut > 0f) { canvas.restore(); while (hits.size > before) hits.removeAt(hits.size - 1) }
         }
         if (dockOut > 0f) { railRect.setEmpty(); hits.removeAll { it.says != null } }
-        drawDots(canvas, a)
+        drawMarks(canvas, a)
         if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
         if (gliding) { if (stillMoving || pickedUp) postInvalidateOnAnimation() else { gliding = false; spots.clear() } }
@@ -1528,11 +1553,59 @@ class BoardLauncherView(context: Context) : View(context) {
             val p = Paint(); p.blendMode = android.graphics.BlendMode.DIFFERENCE; p.color = Color.WHITE; canvas.drawRect(x, y, x + w, y + h, p)
         } else { fill.shader = null; fill.color = Color.argb(70, 0, 0, 0); canvas.drawRect(x, y, x + w, y + h, fill) }
     }
-    private fun drawDots(canvas: Canvas, a: BoardEngine.Layout) {
-        if (screens <= 1) return
-        val n = screens; val r = dp(3); val g = dp(10)
-        val cx0 = a.left + (width - dp(a.left)) / 2 - n * g / 2
-        val y = height - dp(a.underRail) - dp(10)
-        for (i in 0 until n) { fill.shader = null; fill.color = if (i == page) BoardLookFeel.now.accent ?: Color.WHITE else Color.argb(90, 255, 255, 255); canvas.drawCircle(cx0 + i * g + g / 2, y, r, fill) }
+    // ---- the page marks (Settings, Home screen, Page indicator): rules in BoardPageIndicator ----
+    private var marks = BoardPageIndicator.Look()
+    private var marksPlaced = false                                    // no place chosen yet: they stay where they always were
+    private val marksRect = RectF(); private val marksHit = RectF()
+    private var scrubs = false; private var thumb = -1f                // the finger is on the marks; where the thumb of Line is, in pages
+    private val marksPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private var marksText = ""; private var marksTextFor = -1
+
+    private fun placeMarks(a: BoardEngine.Layout) {
+        marksHit.setEmpty()
+        val n = screens; if (!BoardPageIndicator.draws(marks.style, n)) return
+        marksPaint.typeface = txt.typeface; marksPaint.textSize = dp(12) * fontScale
+        if (marksTextFor != page * 1000 + n) { marksTextFor = page * 1000 + n; marksText = BoardPageIndicator.numbers(page, n) }
+        val left = dp(a.left); val room = width - left - dp(32); val least = BoardA11yTargets.minPx(resources.displayMetrics.density).toFloat()
+        val w = if (marks.style == BoardPageIndicator.Style.LINE) minOf(n * dp(18), room) else BoardPageIndicator.width(marks.style, n, dp(5), marksPaint.measureText(marksText) + dp(8), room)
+        val h = BoardPageIndicator.height(marks.style, dp(5), marksPaint.textSize * 1.4f, least)
+        val cy = when {
+            marks.place == BoardPageIndicator.Place.TOP -> dp(BoardEngine.STATUS) + dp(5)
+            (marksPlaced || marks.style != BoardPageIndicator.Style.DOTS) && a.shelf != "rail" -> height - dockGap() - dp(9)
+            else -> height - dp(a.underRail) - dp(10)
+        }
+        val x = BoardPageIndicator.left(left, width.toFloat(), w); marksRect.set(x, cy - h / 2, x + w, cy + h / 2)
+        val hw = BoardPageIndicator.hitWidth(w, least, room); val hx = BoardPageIndicator.left(left, width.toFloat(), hw); marksHit.set(hx, cy - h / 2, hx + hw, cy + h / 2)
+    }
+
+    private fun drawMarks(canvas: Canvas, a: BoardEngine.Layout) {
+        placeMarks(a); if (marksHit.isEmpty) return
+        val n = screens; val step = BoardPageIndicator.step(marksRect.width(), n); val y = marksRect.centerY()
+        val on = BoardLookFeel.now.accent ?: Color.WHITE; val off = Color.argb(90, 255, 255, 255); fill.shader = null
+        when (marks.style) {
+            BoardPageIndicator.Style.DOTS -> { val r0 = minOf(dp(3), step * .4f); for (i in 0 until n) { fill.color = if (i == page) on else off; canvas.drawCircle(marksRect.left + (i + .5f) * step, y, r0, fill) } }
+            BoardPageIndicator.Style.LINE -> {
+                val at = (page - pageOff / pageWay()).coerceIn(0f, n - 1f)                       // goes with the pages while they move
+                if (scrubs && moved) { /* the thumb is under the finger */ }
+                else if (thumb < 0f || reduceMotion || abs(thumb - at) < .02f) thumb = -1f
+                else { thumb += (at - thumb) * .3f; postInvalidateOnAnimation() }
+                val t = if (thumb < 0f) at else thumb
+                fill.color = off; canvas.drawRoundRect(marksRect.left, y - dp(1.5), marksRect.right, y + dp(1.5), dp(1.5), dp(1.5), fill)
+                fill.color = on; canvas.drawRoundRect(marksRect.left + t * step, y - dp(2.5), marksRect.left + (t + 1) * step, y + dp(2.5), dp(2.5), dp(2.5), fill)
+            }
+            BoardPageIndicator.Style.NUMBERS -> {
+                val h = marksPaint.textSize * .75f; fill.color = BoardTheme.paper; canvas.drawRoundRect(marksRect.left, y - h, marksRect.right, y + h, h, h, fill)
+                marksPaint.color = BoardTheme.ink; canvas.drawText(marksText, marksRect.centerX(), y - (marksPaint.ascent() + marksPaint.descent()) / 2, marksPaint)
+            }
+            BoardPageIndicator.Style.NONE -> {}
+        }
+    }
+
+    /** The finger is at [x] on the marks: the home goes to that page. */
+    private fun scrubTo(x: Float) {
+        thumb = (BoardPageIndicator.fraction(x, marksRect.left, marksRect.width()) * screens - .5f).coerceIn(0f, screens - 1f)
+        val to = BoardPageIndicator.pageAt(x, marksRect.left, marksRect.width(), screens)
+        if (to != page) { pageOff = 0f; startPage(to, if (to > page) 1 else -1); if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+        invalidate()
     }
 }
