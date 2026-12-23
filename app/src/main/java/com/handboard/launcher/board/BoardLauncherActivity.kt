@@ -146,7 +146,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { key -> if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps() }
+        settings.onApply = { key -> if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)

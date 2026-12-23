@@ -69,7 +69,13 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
             else o.postOnAnimation(this)
         }
     }
+    private var barsBefore: Boolean? = null
+    private fun giveBarsBack() {
+        val before = barsBefore ?: return; barsBefore = null
+        androidx.core.view.WindowCompat.getInsetsController(act.window, act.window.decorView).isAppearanceLightStatusBars = before
+    }
     private fun drop(o: View) {
+        giveBarsBack()
         settling = false; overlay = null; win = null; list = null; hideKeys(o); root.removeView(o)
     }
     private fun hideKeys(o: View) { (act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(o.windowToken, 0) }
@@ -133,6 +139,19 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
     /** An app was held: the app and the place on the screen. */
     var onHold: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
     private var tab = BoardDrawerCategories.ALL_APPS
+    private var labelLook = BoardDrawerLabelStyle.Look()
+
+    /** Reads how names look (Settings, App drawer, Labels); an open drawer shows it at once. */
+    fun applyLabelPrefs() {
+        val all = act.getSharedPreferences("board", android.content.Context.MODE_PRIVATE).all
+        labelLook = BoardDrawerLabelStyle.look(
+            all[BoardDrawerLabelStyle.SIZE_KEY] as? String,
+            (all[BoardDrawerLabelStyle.LINES_KEY] as? Number)?.toInt(),
+            all[BoardDrawerLabelStyle.COLOR_KEY] as? String,
+            all[BoardDrawerLabelStyle.BG_KEY] as? String
+        )
+        if (overlay != null) grid.invalidate()
+    }
 
     /** One row of tabs that scrolls sideways when it does not fit. */
     private fun tabRow(pick: (String) -> Unit): View? {
@@ -169,7 +188,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         scrim.setBackgroundColor(BoardTheme.scrim)
         scrim.setOnClickListener { hide() }
 
-        val l = look()
+        val l = look(); applyLabelPrefs()
         val frame = BoardDrawerLook.frame(l.style)
         val win = LinearLayout(act)
         win.orientation = LinearLayout.VERTICAL
@@ -177,6 +196,8 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         win.setOnClickListener { } // swallow
         win.background?.alpha = frame.alpha
         if (l.style == BoardDrawerLook.Style.FULL) {                    // clear of the clock and of the bar at the bottom
+            val bar = androidx.core.view.WindowCompat.getInsetsController(act.window, act.window.decorView)      // the clock is dark on a light window
+            barsBefore = bar.isAppearanceLightStatusBars; bar.isAppearanceLightStatusBars = androidx.core.graphics.ColorUtils.calculateLuminance(paper) > 0.5
             val bars = androidx.core.view.ViewCompat.getRootWindowInsets(root)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             win.setPadding(0, bars?.top ?: 0, 0, bars?.bottom ?: 0)
         }
@@ -276,7 +297,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         head("Web"); row(Extra("Search the web for \"" + q.trim() + "\"", "") { searchWeb(q.trim()) })
     }
 
-    fun hide() { val o = overlay ?: return; overlay = null; win = null; list = null; settling = false; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
+    fun hide() { val o = overlay ?: return; giveBarsBack(); overlay = null; win = null; list = null; settling = false; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
 
     private fun rect(color: Int, border: Float) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color); setStroke(border.toInt(), Color.BLACK)
@@ -363,12 +384,7 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
                 val top = dp(6) + r * rowH
                 val tl = cx - iconSize / 2
                 BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, tl, top, iconSize, iconSize)
-                if (look.labels) {
-                txt.textSize = dp(12); txt.color = ink
-                wrap2(app.label, cellW - dp(8)).forEachIndexed { li, ln ->
-                    canvas.drawText(ln, cx, top + iconSize + dp(14) + li * dp(13), txt)
-                }
-                }
+                if (look.labels) drawName(canvas, app.label, cx, top + iconSize + dp(14))
                 hitRects.add(RectF(cx - cellW / 2, top, cx + cellW / 2, top + rowH) to app)
             }
             a11y.drawn()
@@ -377,6 +393,20 @@ class BoardIndex(private val act: Activity, private val root: FrameLayout) {
         private fun ellipsize(s: String, maxW: Float): String {
             if (txt.measureText(s) <= maxW) return s
             var t = s; while (t.isNotEmpty() && txt.measureText("$t…") > maxW) t = t.dropLast(1); return "$t…"
+        }
+
+        private val back = Paint(Paint.ANTI_ALIAS_FLAG); private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = d; color = Color.BLACK }
+        /** The name under an icon, in the chosen size, lines, colour and background (Settings, App drawer, Labels). */
+        private fun drawName(canvas: Canvas, name: String, cx: Float, base: Float) {
+            val st = labelLook; val step = dp(13) * st.scale
+            txt.textSize = dp(12) * st.scale; txt.color = BoardDrawerLabelStyle.ink(st.color, st.background, ink, ink)
+            val lines = wrap2(name, cellW - dp(8)).let { l -> if (BoardDrawerLabelStyle.lines(st.lines, 2) == 1 && l.size > 1) listOf(ellipsize(name, cellW - dp(8))) else l }
+            if (st.background != BoardDrawerLabelStyle.Background.NONE) {
+                val half = lines.maxOf { txt.measureText(it) } / 2 + dp(5); val top = base - dp(11) * st.scale; val bottom = base + (lines.size - 1) * step + dp(4)
+                val round = BoardDrawerLabelStyle.radius(st.background, step + dp(2))
+                back.color = BoardTheme.field; canvas.drawRoundRect(cx - half, top, cx + half, bottom, round, round, back); canvas.drawRoundRect(cx - half, top, cx + half, bottom, round, round, edge)
+            }
+            lines.forEachIndexed { li, ln -> canvas.drawText(ln, cx, base + li * step, txt) }
         }
 
         private fun wrap2(name: String, maxW: Float): List<String> {
