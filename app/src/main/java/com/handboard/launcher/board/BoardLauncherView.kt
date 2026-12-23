@@ -124,6 +124,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private var jiggles = true                 // icons move a little in edit mode
     private var hapticsOn = true
     private var reduceMotion = false
+    private var badgePlaces = BoardBadgePlaces.Places()
     private var badgeColorOverride = 0      // 0 = use theme rubric
     private var badgeScale = 1f
     private var badgePos = "tr"
@@ -176,6 +177,7 @@ class BoardLauncherView(context: Context) : View(context) {
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
+        badgePlaces = BoardBadgePlaces.places(p.all)
         val kit = BoardStyleKits.forTheme(BoardThemes.active.name)
         val night = BoardTheme.night
         // the wallpaper is built again only when it changes: a slider calls this many times a second
@@ -564,7 +566,9 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             val h = hits.getOrNull(id)
             if (h == null) { node.contentDescription = " "; node.setBoundsInParent(Rect(0, 0, 1, 1)); return }
-            node.contentDescription = a11yDesc(h) + if (edit.isActive && h.item != null) (if (isPicked(h.item)) ", selected" else ", not selected") else ""
+            val appH = a11yApp(h)
+            val hasNote = appH != null && BoardNotifications.has(appH.pkg)
+            node.contentDescription = a11yDesc(h) + if (edit.isActive && h.item != null) (if (isPicked(h.item)) ", selected" else ", not selected") else "" + if (hasNote && badgesEnabled && BoardBadgePlaces.shows(badgePlaces, if (h.app != null || h.item is AppItem) BoardBadgePlaces.Where.HOME else BoardBadgePlaces.Where.DOCK, true)) { ", notification" } else ""
             node.className = "android.widget.Button"
             node.isClickable = true; node.isFocusable = true
             val r = Rect(); h.rect.round(r); node.setBoundsInParent(r)
@@ -1116,7 +1120,7 @@ class BoardLauncherView(context: Context) : View(context) {
             }
             if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, maxOf(y + th0, tyy + th) + dp(7), dp(a.pitchX - 6))
             if (edit.isActive) drawPickMark(canvas, item, txx, tyy, tw, th)
-            else if (hasBadge(item)) drawBadge(canvas, txx + tw, tyy)
+            else if (BoardBadgePlaces.shows(badgePlaces, BoardBadgePlaces.Where.HOME, hasBadge(item))) drawBadge(canvas, txx + tw, tyy)      // a folder wears the badge of an app in it
             if (turned) canvas.restore()
             if (record) hits.add(Hit(rect, item, (item as? AppItem)?.app, {}))
         }
@@ -1322,7 +1326,7 @@ class BoardLauncherView(context: Context) : View(context) {
         dockPins(canvas, a) { app, i, shift, live ->
             val tx = dp(tileX); val ty = dp(y + offs[i]) + shift
             drawPin(canvas, app, tx, ty, dp(tileW), dp(tileH))
-            if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), ty, dp(12))
+            if (badgesEnabled && BoardBadgePlaces.shows(badgePlaces, BoardBadgePlaces.Where.DOCK, BoardNotifications.has(app.pkg))) drawBadge(canvas, tx + dp(tileW), ty, dp(12))
             if (live) hits.add(Hit(RectF(tx, ty, tx + dp(tileW), ty + dp(tileH)), null, app, {}))
         }
         stroke.color = BoardTheme.railLo; stroke.strokeWidth = px1; stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(2 * px1, 2 * px1), 0f)
@@ -1379,7 +1383,7 @@ class BoardLauncherView(context: Context) : View(context) {
         dockPins(canvas, a) { app, i, shift, live ->
             val tx = dp(innerX + xs[i]) + shift; val tyy = dp(ty)
             drawPin(canvas, app, tx, tyy, dp(tileW), dp(tileH))
-            if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), tyy, dp(12))
+            if (badgesEnabled && BoardBadgePlaces.shows(badgePlaces, BoardBadgePlaces.Where.DOCK, BoardNotifications.has(app.pkg))) drawBadge(canvas, tx + dp(tileW), tyy, dp(12))
             if (live) hits.add(Hit(RectF(tx, tyy, tx + dp(tileW), tyy + dp(tileH)), null, app, {}))
         }
         // dashed vertical separator

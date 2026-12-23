@@ -11,7 +11,7 @@ object BoardLive {
         "iconPack", "dockIconSize", "dockBgOn", "dockShow", "dockPages", "dockInfinite", "drSort", "still", "haptics", "gSwUp", "gSwDown", "gSw2Up", "gSw2Down", "gPinchIn", "gPinchOut",
         "dockLabel", "dockLabelColor", "dockLabelFont",
         "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape", "padW", "padH", "orient", "fPreview", "fBg", "fBgAlpha", "fIconScale", "fIconSize", "fLabel", "fLabelSize", "fCols", "fAutoClose", "homeLabelFont", "lpShortcuts", "lpMax", "lpEdit", "lpInfo", "jiggle", "swUpIcon", "swDownIcon", "drStyle", "drCols", "drIconSize", "drLabel", "drLabelSize", "drLabelLines", "drLabelColor", "drLabelBg", "sbStyle", "sbColor", "sbAlpha",
-        "icPack", "icTheme", "accent", "fontFamily", "fontScale"
+        "icPack", "icTheme", "accent", "fontFamily", "fontScale", "bdHome", "bdDock"
     )
 
     /** Handled by the launcher itself, not through a set: key. */
