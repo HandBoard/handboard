@@ -257,7 +257,7 @@ object BoardArt {
         return bmp
     }
 
-    fun clearCache() { tileCache.values.forEach { it.recycle() }; tileCache.clear() }
+    fun clearCache() { tileCache.values.forEach { it.recycle() }; tileCache.clear(); nativeCache.clear() }
 
     /** The shape chosen in Settings, Look and feel, Icon style. THEME draws the tiles as they are. */
     var iconShape: BoardIconShape.Shape = BoardIconShape.Shape.THEME
@@ -376,7 +376,50 @@ object BoardArt {
         }
     }
 
-    fun drawApp(canvas: Canvas, label: String, pkg: String, icon: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
+    /** How app tiles are drawn (Look and feel, Icon style); set by BoardLauncherView.applyPrefs(). */
+    var iconLook: BoardIconLook.Look = BoardIconLook.Look()
+        set(v) {
+            if (v != field) nativeCache.clear()
+            field = v
+            themedPaint.colorFilter = if (v.themed) android.graphics.ColorMatrixColorFilter(BoardIconLook.duotone(BoardTheme.ink, BoardTheme.paper)) else null
+        }
+    private val nativeCache = android.util.SparseArray<HashMap<String, Bitmap>>()
+    private var nativeShape: BoardIconShape.Shape? = null
+    private val themedPaint = android.graphics.Paint()
+    private val nativePaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private val nativeDst = android.graphics.RectF()
+
+    /** The app's own icon at size px, clipped to iconShape, framed on the legacy background when the look says so; cached. */
+    fun nativeBitmap(key: String, d: android.graphics.drawable.Drawable, size: Int): Bitmap {
+        if (nativeShape != iconShape) { nativeCache.clear(); nativeShape = iconShape }
+        val bySize = nativeCache.get(size) ?: HashMap<String, Bitmap>().also { nativeCache.put(size, it) }
+        bySize[key]?.let { return it }
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val old = d.copyBounds()
+        val framed = BoardIconLook.framesLegacy(iconLook, d is android.graphics.drawable.AdaptiveIconDrawable)
+        clipped(c, 0f, 0f, size.toFloat(), size.toFloat()) {
+            if (framed) {
+                c.drawColor(iconLook.background)
+                val i = BoardIconLook.inset(size.toFloat()).toInt()
+                d.setBounds(i, i, size - i, size - i)
+            } else d.setBounds(0, 0, size, size)
+            d.draw(c)
+        }
+        d.bounds = old
+        bySize[key] = bmp
+        return bmp
+    }
+
+    /** Draws the app's own icon into the tile rect; no allocation after the first draw. */
+    fun drawNativeTile(canvas: Canvas, key: String, d: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
+        val bmp = nativeBitmap(key, d, BoardIconLook.bitmapPx(maxOf(w, h)))
+        nativeDst.set(left, top, left + w, top + h)
+        canvas.drawBitmap(bmp, null, nativeDst, nativePaint)
+    }
+
+    /** One drawn icon with the icon treatment of the theme. */
+    private fun drawAppToday(canvas: Canvas, label: String, pkg: String, icon: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
         val own = BoardIconOverride.chosen(pkg)
         val packIcon = if (own == null) BoardIconPacks.iconFor(pkg) else null
         if (packIcon != null) {
@@ -392,6 +435,16 @@ object BoardArt {
             TILE_PAINT.colorFilter = null
             BoardKitArt.tileShine(canvas, left, top, w, h)
         }
+    }
+
+    fun drawApp(canvas: Canvas, label: String, pkg: String, icon: android.graphics.drawable.Drawable, left: Float, top: Float, w: Float, h: Float) {
+        val look = iconLook
+        if (BoardIconLook.drawsToday(look)) { drawAppToday(canvas, label, pkg, icon, left, top, w, h); return }
+        val save = if (look.themed) canvas.saveLayer(left, top, left + w, top + h, themedPaint) else -1
+        if (BoardIconOverride.chosen(pkg) == null && BoardIconPacks.iconFor(pkg) == null &&
+            BoardIconLook.drawsReal(look, icon is android.graphics.drawable.AdaptiveIconDrawable)) drawNativeTile(canvas, pkg, icon, left, top, w, h)
+        else drawAppToday(canvas, label, pkg, icon, left, top, w, h)
+        if (save >= 0) canvas.restoreToCount(save)
     }
 
     // Map real installed apps to the styled Board glyph set (keyword -> APPS key). Specific first.

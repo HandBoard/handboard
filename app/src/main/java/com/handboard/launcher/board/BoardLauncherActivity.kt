@@ -146,7 +146,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs() }
+        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs(); if (key == "icons") refreshIcons() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -335,6 +335,8 @@ class BoardLauncherActivity : Activity() {
         }
         edit.apply()
     }
+
+    private fun refreshIcons() { view.applyPrefs(); view.invalidate(); index.applyLabelPrefs() }
 
     /** Loads the chosen pack's icons off the main thread; no pack or a gone pack gives theme tiles. */
     private fun applyIconPack() {

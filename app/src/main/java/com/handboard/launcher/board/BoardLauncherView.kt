@@ -162,6 +162,8 @@ class BoardLauncherView(context: Context) : View(context) {
         dockBgOn = p.getBoolean("set:dockBgOn", true)
         homeLocked = p.getBoolean("set:lock", false)
         BoardArt.iconShape = BoardIconShape.parse(p.getString("set:icShape", null))
+        BoardArt.iconLook = BoardIconLook.look(p.all)
+        invalidate()
         iconUp = BoardIconSwipe.parse(p.getString(BoardIconSwipe.UP_KEY, null)); iconDown = BoardIconSwipe.parse(p.getString(BoardIconSwipe.DOWN_KEY, null))
         jiggles = p.getBoolean("set:jiggle", true)
         labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
