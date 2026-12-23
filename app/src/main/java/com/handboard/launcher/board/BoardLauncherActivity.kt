@@ -75,6 +75,16 @@ class BoardLauncherActivity : Activity() {
         view.onUnpin = { app -> unpinApp(app) }
         prompt = BoardPrompt(this, root)
         view.onAppLongPress = { app, x, y -> menu.show(app, x, y, shortcutsFor(app.pkg)) }
+        view.onIconSwipe = { app, action, x, y ->
+            val own = shortcutsFor(app.pkg)
+            when (action) {
+                BoardIconSwipe.Action.SHORTCUTS -> menu.show(app, x, y, own)
+                BoardIconSwipe.Action.INFO -> runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${app.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                BoardIconSwipe.Action.OPEN -> app.launch(null)
+                BoardIconSwipe.Action.SHORTCUT -> if (own.isEmpty()) menu.show(app, x, y, own) else own.first().second()
+                BoardIconSwipe.Action.NONE -> {}
+            }
+        }
         menu.onRename = { app -> prompt.show("Rename app", app.label) { n -> setCustomLabel(app.pkg, n); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } } }
         menu.style = { BoardHomeIconStyle.menu(prefs.getBoolean("set:lpShortcuts", true), prefs.getInt("set:lpMax", 4), prefs.getBoolean("set:lpEdit", true), prefs.getBoolean("set:lpInfo", true)) }
         menu.onHide = { app -> setHidden(app.pkg, true); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } }

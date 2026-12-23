@@ -77,6 +77,29 @@ class BoardLauncherView(context: Context) : View(context) {
     var onDrawerPull: (Float) -> Unit = {}
     var onDrawerLet: (Float) -> Unit = {}
     private var pullsDrawer = false
+    // ---- a swipe up or down on one icon (Settings, Home icons, Icon gestures; BoardIconSwipe has the rules) ----
+    /** The app, what was chosen for that way, and where on the screen. */
+    var onIconSwipe: (BoardApp, BoardIconSwipe.Action, Float, Float) -> Unit = { _, _, _, _ -> }
+    private var iconUp = BoardIconSwipe.Action.NONE; private var iconDown = BoardIconSwipe.Action.NONE
+    private var swiped: BoardApp? = null; private var swipeWay = 0; private var iconLift = 0f; private var liftApp: BoardApp? = null
+    /** Takes the finger when something is chosen for this way on an app. */
+    private fun startIconSwipe(dx: Float, dy: Float): Boolean {
+        val app = downHit?.app ?: return false
+        if (edit.isActive || !BoardIconSwipe.claims(iconUp) && !BoardIconSwipe.claims(iconDown)) return false
+        val way = BoardIconSwipe.direction(dx, dy, slop.toFloat() / 2)
+        if (!BoardIconSwipe.claims(BoardIconSwipe.forSwipe(iconUp, iconDown, way))) return false
+        swiped = app; liftApp = app; swipeWay = way; return true
+    }
+    private fun endIconSwipe(dy: Float, speed: Float, x: Float, y: Float, run: Boolean) {
+        val app = swiped ?: return; swiped = null
+        if (run && BoardIconSwipe.fires(dy, speed, swipeWay, dp(BoardIconSwipe.WAY_DP), dp(420))) { haptic(); onIconSwipe(app, BoardIconSwipe.forSwipe(iconUp, iconDown, swipeWay), x, y) }
+        postInvalidateOnAnimation()                       // the tile goes back to its place
+    }
+    private fun stepIconSwipe() {
+        if (swiped != null || liftApp == null) return
+        iconLift = if (reduceMotion) 0f else BoardDragRules.glide(iconLift, 0f, 1 / 60f)
+        if (abs(iconLift) < 0.5f) { iconLift = 0f; liftApp = null } else postInvalidateOnAnimation()
+    }
     private fun letDrawer(speed: Float) { if (pullsDrawer) { pullsDrawer = false; onDrawerLet(speed) } }
     var onAppLongPress: (BoardApp, Float, Float) -> Unit = { _, _, _ -> }
     var onOpenFolder: (FolderItem) -> Unit = {}
@@ -139,6 +162,7 @@ class BoardLauncherView(context: Context) : View(context) {
         dockBgOn = p.getBoolean("set:dockBgOn", true)
         homeLocked = p.getBoolean("set:lock", false)
         BoardArt.iconShape = BoardIconShape.parse(p.getString("set:icShape", null))
+        iconUp = BoardIconSwipe.parse(p.getString(BoardIconSwipe.UP_KEY, null)); iconDown = BoardIconSwipe.parse(p.getString(BoardIconSwipe.DOWN_KEY, null))
         jiggles = p.getBoolean("set:jiggle", true)
         labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
         folderPreview = p.getString("set:fPreview", null); folderBack = BoardFolderStyle.shape(p.getString("set:fBg", null))
@@ -537,6 +561,10 @@ class BoardLauncherView(context: Context) : View(context) {
             node.isClickable = true; node.isFocusable = true
             val r = Rect(); h.rect.round(r); node.setBoundsInParent(r)
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+            if (a11yApp(h) != null && !edit.isActive) {
+                if (BoardIconSwipe.claims(iconUp)) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(SWIPE_UP, iconUp.label))
+                if (BoardIconSwipe.claims(iconDown)) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(SWIPE_DOWN, iconDown.label))
+            }
             if (a11yApp(h) != null || h.item is FolderItem || h.item is WidgetItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
         }
         override fun onPerformActionForVirtualView(id: Int, action: Int, args: Bundle?): Boolean {
@@ -551,6 +579,7 @@ class BoardLauncherView(context: Context) : View(context) {
             val app = a11yApp(h)
             if (edit.isActive) { h.item?.let { toggle(it) }; return h.item != null }
             return when (action) {
+                SWIPE_UP, SWIPE_DOWN -> { app?.let { onIconSwipe(it, if (action == SWIPE_UP) iconUp else iconDown, h.rect.centerX(), h.rect.centerY()) }; app != null }
                 AccessibilityNodeInfoCompat.ACTION_CLICK -> when {
                     app != null -> { app.launch(null); true }
                     h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
@@ -571,6 +600,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private companion object {
         /** Screen-reader id of the Undo key on the toast: above every tile, dock and key id. */
         const val UNDO_NODE = 1_000_000
+        const val SWIPE_UP = 0x01000001; const val SWIPE_DOWN = 0x01000002
     }
 
     private var leaves: List<List<BoardItem>> = emptyList()
@@ -839,10 +869,12 @@ class BoardLauncherView(context: Context) : View(context) {
                     speedo?.addMovement(e)
                     if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
                         moved = true; handler.removeCallbacks(pickup); pressed = null; settling = false
-                        sideways = abs(e.x - downX) > abs(e.y - downY); if (sideways) downX = e.x      // no jump when the movement starts
-                        if (!sideways && e.y < downY && !edit.isActive && onDrawerStart()) { pullsDrawer = true; downY = e.y }
+                        if (startIconSwipe(e.x - downX, e.y - downY)) downY = e.y
+                        sideways = swiped == null && abs(e.x - downX) > abs(e.y - downY); if (sideways) downX = e.x      // no jump when the movement starts
+                        if (swiped == null && !sideways && e.y < downY && !edit.isActive && onDrawerStart()) { pullsDrawer = true; downY = e.y }
                         invalidate()
                     }
+                    if (swiped != null) { iconLift = if (reduceMotion) 0f else BoardIconSwipe.lift(e.y - downY, dp(BoardIconSwipe.LIFT_DP)); invalidate() }
                     if (pullsDrawer) onDrawerPull(downY - e.y)
                     if (sideways) { pageOff = BoardPaging.offset(grabbedAt + e.x - downX, pageWay(), page == 0, page == screens - 1); if (pageOff < -slop) wentLeft = true; invalidate() }
                 }
@@ -860,6 +892,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 } else if (moved) {
                     val dx = e.x - downX; val dy = e.y - downY
                     if (sideways) { /* the page settles below */ }
+                    else if (swiped != null) { speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); endIconSwipe(dy, speedo?.yVelocity ?: 0f, e.x, e.y, true) }
                     else if (pullsDrawer) { speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); letDrawer(-(speedo?.yVelocity ?: 0f)) }
                     else if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
                     else if (abs(dy) > abs(dx) && abs(dy) > dp(70)) {
@@ -891,7 +924,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; dragApp = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { endIconSwipe(0f, 0f, 0f, 0f, false); letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
         }
         return true
     }
@@ -977,7 +1010,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
         val contentW = width - dp(a.left)
         if (tidySpring.running && tidySpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
-        stepSettle()
+        stepSettle(); stepIconSwipe()
         if (gliding) { val t = System.nanoTime(); glideDt = ((t - glideAt) / 1e9f).coerceIn(0f, 0.05f); glideAt = t; stillMoving = false }
         val off = pageOff
         drawScreen(canvas, a, page, off, off == 0f)
@@ -1102,6 +1135,7 @@ class BoardLauncherView(context: Context) : View(context) {
     }
 
     private fun tileFor(canvas: Canvas, app: BoardApp, x: Float, y: Float, w: Float, h: Float) {
+        val y = if (app === liftApp) y + iconLift else y
         BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, x, y, w, h)
     }
 
