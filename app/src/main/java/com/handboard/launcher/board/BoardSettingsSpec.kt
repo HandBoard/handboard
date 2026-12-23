@@ -92,7 +92,7 @@ object BoardSettingsSpec {
         Row(listOf("Dock","Dock"), "toggle", "dockShow", "Show dock", true),
         Row(listOf("Dock","Dock"), "select", "dockPos", "Dock position", "Automatic", opts=listOf("Bottom" to "Bottom","Side" to "Side","Automatic" to "Automatic")),
         Row(listOf("Dock","Dock"), "stepper", "dockIcons", "Icons per page", 5, min=3, max=10),
-        Row(listOf("Dock","Dock"), "stepper", "dockPages", "Pages", 1, min=1, max=5),
+        Row(listOf("Dock","Dock"), "stepper", "dockPages", "Pages", 1, min=BoardDockRules.MIN_PAGES, max=BoardDockRules.MAX_PAGES),
         Row(listOf("Dock","Dock"), "toggle", "dockInfinite", "Infinite scroll", false),
         Row(listOf("Dock","Dock"), "toggle", "dockDivider", "Show divider", true),
         Row(listOf("Dock","Dock"), "toggle", "dockRecent", "Suggested apps (needs usage access)", true),

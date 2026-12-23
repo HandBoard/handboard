@@ -167,6 +167,7 @@ class BoardLauncherView(context: Context) : View(context) {
         labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
         folderPreview = p.getString("set:fPreview", null); folderBack = BoardFolderStyle.shape(p.getString("set:fBg", null))
         folderAlpha = BoardFolderStyle.alpha(p.getInt("set:fBgAlpha", 0)); folderScale = p.getInt("set:fIconScale", BoardFolderStyle.FULL_SCALE)
+        dockSetup = BoardDockRules.setup(p.all); dockPage = BoardDockRules.clampPage(dockPage, dockSetup.pages); if (width == 0) dockOut = BoardDockRules.slide(dockSetup.shown)
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
@@ -524,6 +525,7 @@ class BoardLauncherView(context: Context) : View(context) {
     }
     private fun a11yApp(h: Hit): BoardApp? = h.app ?: (h.item as? AppItem)?.app
     private fun a11yDesc(h: Hit): String = when {
+        h.says != null -> h.says
         a11yApp(h) != null -> a11yApp(h)!!.label
         h.item is FolderItem -> (h.item as FolderItem).let { f -> "Folder ${f.name}, ${f.apps.size} ${if (f.apps.size == 1) "app" else "apps"}" }
         h.item is WidgetItem -> (h.item as WidgetItem).label + " widget"
@@ -633,7 +635,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (to != page) { page = to; invalidate() }
     }
 
-    private data class Hit(val rect: RectF, val item: BoardItem?, val app: BoardApp?, val action: () -> Unit)
+    private data class Hit(val rect: RectF, val item: BoardItem?, val app: BoardApp?, val action: () -> Unit, val says: String? = null)
     private val hits = ArrayList<Hit>()
     private var pressed: RectF? = null
 
@@ -847,7 +849,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (twoFingers(e)) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false; far = 0.0; letDrawer(0f)
+                downX = e.x; downY = e.y; moved = false; pickedUp = false; sideways = false; wentLeft = false; far = 0.0; letDrawer(0f); swipesDock = false
                 speedo?.recycle(); speedo = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
                 if (settling && abs(pageOff) > slop) {          // a moving page is caught where it is
                     settling = false; sideways = true; moved = true; grabbedAt = pageOff; downHit = null; pressed = null; invalidate()
@@ -870,11 +872,19 @@ class BoardLauncherView(context: Context) : View(context) {
                     if (!moved && hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
                         moved = true; handler.removeCallbacks(pickup); pressed = null; settling = false
                         if (startIconSwipe(e.x - downX, e.y - downY)) downY = e.y
-                        sideways = swiped == null && abs(e.x - downX) > abs(e.y - downY); if (sideways) downX = e.x      // no jump when the movement starts
-                        if (swiped == null && !sideways && e.y < downY && !edit.isActive && onDrawerStart()) { pullsDrawer = true; downY = e.y }
+                        val rail = currentLayout().shelf == "rail"
+                        if (swiped == null && dockSetup.pages > 1 && dockArea.contains(downX, downY) && dockOut == 0f && (abs(e.x - downX) > abs(e.y - downY)) != rail) {
+                            swipesDock = true; dockSettles = false; dockFrom = dockOff; if (rail) downY = e.y else downX = e.x
+                        }
+                        sideways = swiped == null && !swipesDock && abs(e.x - downX) > abs(e.y - downY); if (sideways) downX = e.x      // no jump when the movement starts
+                        if (swiped == null && !swipesDock && !sideways && e.y < downY && !edit.isActive && onDrawerStart()) { pullsDrawer = true; downY = e.y }
                         invalidate()
                     }
                     if (swiped != null) { iconLift = if (reduceMotion) 0f else BoardIconSwipe.lift(e.y - downY, dp(BoardIconSwipe.LIFT_DP)); invalidate() }
+                    if (swipesDock) {
+                        val way = dockFrom + if (currentLayout().shelf == "rail") e.y - downY else e.x - downX
+                        dockOff = BoardPaging.offset(way, dockWay(), !dockSetup.infinite && dockPage == 0, !dockSetup.infinite && dockPage == dockSetup.pages - 1); invalidate()
+                    }
                     if (pullsDrawer) onDrawerPull(downY - e.y)
                     if (sideways) { pageOff = BoardPaging.offset(grabbedAt + e.x - downX, pageWay(), page == 0, page == screens - 1); if (pageOff < -slop) wentLeft = true; invalidate() }
                 }
@@ -892,6 +902,12 @@ class BoardLauncherView(context: Context) : View(context) {
                 } else if (moved) {
                     val dx = e.x - downX; val dy = e.y - downY
                     if (sideways) { /* the page settles below */ }
+                    else if (swipesDock) {
+                        speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); val v = (if (currentLayout().shelf == "rail") speedo?.yVelocity else speedo?.xVelocity) ?: 0f
+                        val by = BoardPaging.settle(dockOff, v, dockWay(), !dockSetup.infinite && dockPage == 0, !dockSetup.infinite && dockPage == dockSetup.pages - 1, dp(420))
+                        if (by != 0) { dockPage = BoardDockRules.turn(dockPage, by, dockSetup.pages, dockSetup.infinite); dockOff += by * dockWay(); lastA11yKey = ""; if (hapticsOn) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+                        releaseDock(if (by == 0) 0f else v)
+                    }
                     else if (swiped != null) { speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); endIconSwipe(dy, speedo?.yVelocity ?: 0f, e.x, e.y, true) }
                     else if (pullsDrawer) { speedo?.addMovement(e); speedo?.computeCurrentVelocity(1000, dp(6000)); letDrawer(-(speedo?.yVelocity ?: 0f)) }
                     else if (edit.isActive && abs(dy) > abs(dx)) { /* no drawer and no shade while tiles are selected */ }
@@ -924,7 +940,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; dragApp = null; pressed = null; moved = false; dragFromDock = false
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { endIconSwipe(0f, 0f, 0f, 0f, false); letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { if (swipesDock) { swipesDock = false; releaseDock(0f) }; endIconSwipe(0f, 0f, 0f, 0f, false); letDrawer(-dp(6000)); if (sideways) { sideways = false; release(0f) }; handler.removeCallbacks(pickup); if (pickedUp) { pickedUp = false; stopDragging(); dropEmptyPages() }; dragItem = null; pressed = null; moved = false; invalidate() }
         }
         return true
     }
@@ -1017,7 +1033,14 @@ class BoardLauncherView(context: Context) : View(context) {
         if (off > 0f && page > 0) drawScreen(canvas, a, page - 1, off - contentW, false)
         if (off < 0f && page < screens - 1) drawScreen(canvas, a, page + 1, off + contentW, false)
 
-        if (!edit.isActive) { drawRail(canvas, a); drawBottomDock(canvas, a) }      // the edit bar takes the place of the dock
+        stepDock()
+        if (!edit.isActive && dockOut < 1f) {                                        // the edit bar takes the place of the dock
+            val before = hits.size
+            if (dockOut > 0f) { canvas.save(); if (a.shelf == "rail") canvas.translate(-dockOut * dp(112), 0f) else canvas.translate(0f, dockOut * dockGap()) }
+            drawRail(canvas, a); drawBottomDock(canvas, a)
+            if (dockOut > 0f) { canvas.restore(); while (hits.size > before) hits.removeAt(hits.size - 1) }
+        }
+        if (dockOut > 0f) { railRect.setEmpty(); hits.removeAll { it.says != null } }
         drawDots(canvas, a)
         if (toast != null) drawUndoToast(canvas)
         if (pickedUp) drawDragging(canvas, a)
@@ -1170,10 +1193,58 @@ class BoardLauncherView(context: Context) : View(context) {
         else dragApp?.let { tileFor(canvas, it, x, y, tw * 1.1f, th * 1.1f) }
     }
 
+    // ---- dock: shown or not, and its pages (Settings, Dock; BoardDockRules has the rules) ----
+    private var dockSetup = BoardDockRules.Setup()
+    private var dockPage = 0
+    private var dockOut = 0f                       // 0 = in its place, 1 = out of the screen
+    private var dockOff = 0f; private var dockFrom = 0f; private var dockSpeed = 0f; private var dockAt = 0L; private var dockSettles = false
+    private var swipesDock = false
+    private val dockArea = RectF()                 // where the pins are; a page is as wide (or high) as this
+    private fun dockPerPage(a: BoardEngine.Layout) = if (a.shelf == "rail") 6 else 4
+    private fun dockWay() = maxOf(1f, if (currentLayout().shelf == "rail") dockArea.height() else dockArea.width())
+    private fun releaseDock(speed: Float) {
+        if (reduceMotion) { dockOff = 0f; invalidate(); return }
+        dockFrom = dockOff; dockSpeed = speed; dockAt = System.nanoTime(); dockSettles = true; postInvalidateOnAnimation()
+    }
+    private fun turnDock(to: Int, by: Int) { if (to == dockPage) { releaseDock(0f); return }; dockPage = to; dockOff += by * dockWay(); releaseDock(0f); lastA11yKey = "" }
+    /** The slide of the dock and of its pages, one frame on. */
+    private fun stepDock() {
+        val to = BoardDockRules.slide(dockSetup.shown)
+        if (dockOut != to) { dockOut = if (reduceMotion) to else BoardDragRules.glide(dockOut, to, 1 / 60f); if (abs(dockOut - to) < 0.004f) { dockOut = to; lastA11yKey = "" }; postInvalidateOnAnimation() }
+        if (!dockSettles) return
+        val t = (System.nanoTime() - dockAt) / 1e9f; dockOff = BoardPaging.spring(dockFrom, dockSpeed, t)
+        if (t > 0.9f || t > 0.12f && abs(dockOff) < 0.6f) { dockOff = 0f; dockSettles = false } else postInvalidateOnAnimation()
+    }
+    /** The pins of the page shown and, while the finger moves them, of the one beside it. [draw] gets the pin, its slot and the shift. */
+    private fun dockPins(canvas: Canvas, a: BoardEngine.Layout, draw: (BoardApp, Int, Float, Boolean) -> Unit) {
+        val pages = dockSetup.pages
+        if (pages <= 1) { pins.forEachIndexed { i, p -> draw(p, i, 0f, true) }; return }
+        fun page(n: Int, shift: Float, live: Boolean) { val at = BoardDockRules.slice(pins.size, dockPerPage(a), n); for (i in at) draw(pins[i], i - at.first, shift, live) }
+        canvas.save(); canvas.clipRect(dockArea)
+        page(dockPage, dockOff, dockOff == 0f)
+        if (dockOff != 0f) { val by = if (dockOff > 0) -1 else 1; val n = BoardDockRules.turn(dockPage, by, pages, dockSetup.infinite); if (n != dockPage) page(n, dockOff + by * dockWay(), false) }
+        canvas.restore()
+    }
+    /** The dots of the dock pages; a tap turns the page. */
+    private fun drawDockDots(canvas: Canvas, cx: Float, cy: Float, upright: Boolean) {
+        val n = dockSetup.pages; if (!BoardDockRules.showsIndicator(n)) return
+        val step = dp(11); val r = dp(3)
+        for (i in 0 until n) {
+            val o = (i - (n - 1) / 2f) * step; fill.shader = null
+            fill.color = line; canvas.drawCircle(if (upright) cx else cx + o, if (upright) cy + o else cy, r + px1, fill)
+            fill.color = if (i == dockPage) BoardTheme.rubric else Color.WHITE; canvas.drawCircle(if (upright) cx else cx + o, if (upright) cy + o else cy, r, fill)
+        }
+        val half = maxOf(dp(24), n * step / 2); val t = dp(24)
+        hits.add(0, Hit(if (upright) RectF(cx - dp(12), cy - half, cx + t, cy + half) else RectF(cx - half, cy - t, cx + half, cy + dp(9)), null, null, {
+            val to = BoardDockRules.tapTurn(dockPage, n, dockSetup.infinite); turnDock(to, if (to == dockPage - 1) -1 else 1)
+        }, BoardDockRules.pageLabel(dockPage, n)))
+    }
+
     private fun drawRail(canvas: Canvas, a: BoardEngine.Layout) {
         if (a.shelf != "rail") return
-        val show = pins // keep ALL pinned items
-        val n = show.size
+        val paged = dockSetup.pages > 1
+        val slots = if (paged) dockPerPage(a) else pins.size
+        val n = slots
         val topPad = 12; val sepBlock = 37; val azGap = 12
         var gap = 12
         val maxLen = a.H - BoardEngine.STATUS - a.underRail - 8
@@ -1187,7 +1258,7 @@ class BoardLauncherView(context: Context) : View(context) {
         val tileH = size; val tileW = (size * 60f / 64f)
         var len = topPad
         val offs = ArrayList<Int>()
-        show.forEachIndexed { i, _ -> offs.add(len); len += size + if (i < n - 1) gap else 0 }
+        for (i in 0 until n) { offs.add(len); len += size + if (i < n - 1) gap else 0 }
         val sep = len + 12; len += sepBlock
         val az = len; len += size + azGap
         val x = 12
@@ -1206,11 +1277,13 @@ class BoardLauncherView(context: Context) : View(context) {
             }
         }
         val tileX = x + (88 - tileW) / 2f
-        show.forEachIndexed { i, app ->
-            val tx = dp(tileX); val ty = dp(y + offs[i])
+        dockArea.set(px, dp(y + topPad) - dp(6), px + pw, dp(y + sep) - dp(4))
+        drawDockDots(canvas, px + pw + dp(10), dockArea.centerY(), true)
+        dockPins(canvas, a) { app, i, shift, live ->
+            val tx = dp(tileX); val ty = dp(y + offs[i]) + shift
             tileFor(canvas, app, tx, ty, dp(tileW), dp(tileH))
             if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), ty, dp(12))
-            hits.add(Hit(RectF(tx, ty, tx + dp(tileW), ty + dp(tileH)), null, app, {}))
+            if (live) hits.add(Hit(RectF(tx, ty, tx + dp(tileW), ty + dp(tileH)), null, app, {}))
         }
         stroke.color = BoardTheme.railLo; stroke.strokeWidth = px1; stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(2 * px1, 2 * px1), 0f)
         canvas.drawLine(dp(x + 24), dp(y + sep), dp(x + 24) + dp(40), dp(y + sep), stroke); stroke.pathEffect = null
@@ -1223,7 +1296,7 @@ class BoardLauncherView(context: Context) : View(context) {
 
     /** Tile height of the bottom dock in dp: all pins and the A-Z key fit the width. */
     private fun dockTile(a: BoardEngine.Layout): Float {
-        val count = pins.size + 1 // + A-Z
+        val count = (if (dockSetup.pages > 1) dockPerPage(a) else pins.size) + 1 // + A-Z
         val barMax = a.usable.toFloat() - 2 * 24f
         val fit = (barMax - (count - 1) * 16f - 20f) / count
         val clear = a.H - a.underShelf - 28f - (a.top + a.leafH)       // room for the dock below the last row of tiles
@@ -1234,13 +1307,12 @@ class BoardLauncherView(context: Context) : View(context) {
     /** The dock as a horizontal bar near the bottom — used on tall screens (phones, folded/portrait). */
     private fun drawBottomDock(canvas: Canvas, a: BoardEngine.Layout) {
         if (a.shelf != "bottom") return
-        val show = pins
         val usableW = a.usable.toFloat(); val gap = 16f; val sepW = 20f
         val size = dockTile(a)
         val tileH = size; val tileW = size * 60f / 64f
         // sequential layout (dp): pins, dashed sep, A-Z
         val xs = ArrayList<Float>(); var cur = 0f
-        show.forEach { xs.add(cur); cur += tileW + gap }
+        repeat(if (dockSetup.pages > 1) dockPerPage(a) else pins.size) { xs.add(cur); cur += tileW + gap }
         val sepX = cur; cur += sepW + gap
         val azX = cur; cur += tileW
         val contentW = cur
@@ -1261,11 +1333,14 @@ class BoardLauncherView(context: Context) : View(context) {
             stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(bx + px1 / 2, by + px1 / 2, bx + bw - px1 / 2, by + bh - px1 / 2, stroke)
             }
         }
-        show.forEachIndexed { i, app ->
-            val tx = dp(innerX + xs[i]); val tyy = dp(ty)
+        railRect.set(bx, by, bx + bw, by + bh)             // an app dropped here is pinned, a pin dropped here stays
+        dockArea.set(bx + dp(4), by, dp(innerX + sepX) - dp(2), by + bh)
+        drawDockDots(canvas, bx + bw / 2, by - dp(9), false)
+        dockPins(canvas, a) { app, i, shift, live ->
+            val tx = dp(innerX + xs[i]) + shift; val tyy = dp(ty)
             tileFor(canvas, app, tx, tyy, dp(tileW), dp(tileH))
             if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), tyy, dp(12))
-            hits.add(Hit(RectF(tx, tyy, tx + dp(tileW), tyy + dp(tileH)), null, app, {}))
+            if (live) hits.add(Hit(RectF(tx, tyy, tx + dp(tileW), tyy + dp(tileH)), null, app, {}))
         }
         // dashed vertical separator
         stroke.color = BoardTheme.railLo; stroke.strokeWidth = px1; stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(2 * px1, 2 * px1), 0f)
