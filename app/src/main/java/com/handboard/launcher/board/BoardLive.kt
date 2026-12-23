@@ -10,14 +10,14 @@ object BoardLive {
         "lock", "wpDim", "wpDimAmt", "homeIconSize", "homeLabelSize", "homeLabelLines", "homeLabelColor", "homeLabelShadow", "homeLabelBg",
         "iconPack", "dockIconSize", "dockBgOn", "dockShow", "dockPages", "dockInfinite", "drSort", "still", "haptics", "gSwUp", "gSwDown", "gSw2Up", "gSw2Down", "gPinchIn", "gPinchOut",
         "dockLabel", "dockLabelColor", "dockLabelFont",
-        "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape", "fPreview", "fBg", "fBgAlpha", "fIconScale", "fIconSize", "fLabel", "fLabelSize", "fCols", "fAutoClose", "homeLabelFont", "lpShortcuts", "lpMax", "lpEdit", "lpInfo", "jiggle", "swUpIcon", "swDownIcon", "drStyle", "drCols", "drIconSize", "drLabel", "drLabelSize", "drLabelLines", "drLabelColor", "drLabelBg", "sbStyle", "sbColor", "sbAlpha"
+        "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape", "padW", "padH", "orient", "fPreview", "fBg", "fBgAlpha", "fIconScale", "fIconSize", "fLabel", "fLabelSize", "fCols", "fAutoClose", "homeLabelFont", "lpShortcuts", "lpMax", "lpEdit", "lpInfo", "jiggle", "swUpIcon", "swDownIcon", "drStyle", "drCols", "drIconSize", "drLabel", "drLabelSize", "drLabelLines", "drLabelColor", "drLabelBg", "sbStyle", "sbColor", "sbAlpha"
     )
 
     /** Handled by the launcher itself, not through a set: key. */
     val OWN = setOf("night", "theme", "uiFont", "names", "badgesOn", "badgeStyle", "manageHidden", "homePages", "editHome")
 
     /** Settings turns see-through while one of these is dragged, so the real home screen shows the change. */
-    val PEEK = setOf("fBgAlpha", "fIconScale", "gridRows", "gridCols", "wpDimAmt", "homeIconSize", "dockIconSize", "badgeSize")
+    val PEEK = setOf("padW", "padH", "fBgAlpha", "fIconScale", "gridRows", "gridCols", "wpDimAmt", "homeIconSize", "dockIconSize", "badgeSize")
 
     /** Shown: information, actions that lead somewhere, and choices that take effect. */
     fun shown(type: String, key: String?, hasAction: Boolean): Boolean = when (type) {

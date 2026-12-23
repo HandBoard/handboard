@@ -146,7 +146,7 @@ class BoardLauncherActivity : Activity() {
         view.onMarginReveal = { margin.show() }
         settings.onBackup = { backupLayout() }
         settings.onRestore = { restoreLayout() }
-        settings.onApply = { key -> if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs() }
+        settings.onApply = { key -> if (key == "orient" || key == "*") holdScreen(); if (key !in BoardLive.PEEK) BoardWallpaper.invalidate(); view.applyPrefs(); view.invalidate(); if (key == "drSort") loadApps(); index.applyLabelPrefs() }
         settings.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0")
         view.onEmptyLongPress = { settings.show() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -187,7 +187,10 @@ class BoardLauncherActivity : Activity() {
         settings.onPickApp = { use -> index.show(allApps, "Open an app") { app -> use(app.pkg, app.label) } }
     }
 
-    override fun onResume() { super.onResume(); applyNight(); loadApps() }
+    /** Portrait, landscape or as the system says (Settings, Home screen, Layout, Screen orientation). */
+    private fun holdScreen() { val want = BoardHomePadding.orientation(prefs.getString("set:orient", null)); if (requestedOrientation != want) requestedOrientation = want }
+
+    override fun onResume() { holdScreen(); super.onResume(); applyNight(); loadApps() }
     override fun onStart() { super.onStart(); runCatching { appWidgetHost.startListening() } }
     override fun onStop() { super.onStop(); runCatching { appWidgetHost.stopListening() } }
 

@@ -168,6 +168,8 @@ class BoardLauncherView(context: Context) : View(context) {
         folderPreview = p.getString("set:fPreview", null); folderBack = BoardFolderStyle.shape(p.getString("set:fBg", null))
         folderAlpha = BoardFolderStyle.alpha(p.getInt("set:fBgAlpha", 0)); folderScale = p.getInt("set:fIconScale", BoardFolderStyle.FULL_SCALE)
         readDockLabels(p); dockSetup = BoardDockRules.setup(p.all); dockPage = BoardDockRules.clampPage(dockPage, dockSetup.pages); if (width == 0) dockOut = BoardDockRules.slide(dockSetup.shown)
+        val across = BoardHomePadding.pad(p.getString("set:padW", null)); val down = BoardHomePadding.pad(p.getString("set:padH", null))
+        if (across != padAcross || down != padDown) { if (width > 0) { spots.clear(); glideFromHere() }; padAcross = across; padDown = down }
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
@@ -490,7 +492,8 @@ class BoardLauncherView(context: Context) : View(context) {
         if (r == gridRows && c == gridCols) return
         spots.clear(); glideFromHere(); gridRows = r; gridCols = c; onGridChanged()
     }
-    private fun currentLayout() = BoardGridSize.fit(BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp), gridRows, gridCols)
+    private var padAcross = BoardHomePadding.Pad.MEDIUM; private var padDown = BoardHomePadding.Pad.MEDIUM      // Settings, Home screen, Layout
+    private fun currentLayout() = BoardHomePadding.fit(BoardGridSize.fit(BoardEngine.layout((width / density).roundToInt(), (height / density).roundToInt(), navDp), gridRows, gridCols), gridCols, gridRows, padAcross, padDown)
 
     /** Distance in px from the bottom edge up to the top of the dock (or of the system bar, with a side rail). */
     fun dockGap(): Int {

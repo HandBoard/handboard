@@ -443,7 +443,7 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
                     onPickApp { pkg, name -> prefs.edit().putString(gesture.appKey, pkg).putString(gesture.appNameKey, name).apply(); writeStr(r, v); valTv.text = shown(v); desc() }
                     return@pickerPopup
                 }
-                writeStr(r, v); valTv.text = shown(v); desc()
+                writeStr(r, v); valTv.text = shown(v); desc(); glimpse(r)
                 if (r.key == "theme" || r.key == "night") rebuild()
             }
         }
