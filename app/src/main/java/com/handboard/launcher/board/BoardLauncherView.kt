@@ -167,7 +167,7 @@ class BoardLauncherView(context: Context) : View(context) {
         labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
         folderPreview = p.getString("set:fPreview", null); folderBack = BoardFolderStyle.shape(p.getString("set:fBg", null))
         folderAlpha = BoardFolderStyle.alpha(p.getInt("set:fBgAlpha", 0)); folderScale = p.getInt("set:fIconScale", BoardFolderStyle.FULL_SCALE)
-        dockSetup = BoardDockRules.setup(p.all); dockPage = BoardDockRules.clampPage(dockPage, dockSetup.pages); if (width == 0) dockOut = BoardDockRules.slide(dockSetup.shown)
+        readDockLabels(p); dockSetup = BoardDockRules.setup(p.all); dockPage = BoardDockRules.clampPage(dockPage, dockSetup.pages); if (width == 0) dockOut = BoardDockRules.slide(dockSetup.shown)
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
@@ -1034,6 +1034,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (off < 0f && page < screens - 1) drawScreen(canvas, a, page + 1, off + contentW, false)
 
         stepDock()
+        if (dockLabelSpring.running && dockLabelSpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
         if (!edit.isActive && dockOut < 1f) {                                        // the edit bar takes the place of the dock
             val before = hits.size
             if (dockOut > 0f) { canvas.save(); if (a.shelf == "rail") canvas.translate(-dockOut * dp(112), 0f) else canvas.translate(0f, dockOut * dockGap()) }
@@ -1200,6 +1201,37 @@ class BoardLauncherView(context: Context) : View(context) {
     private var dockOff = 0f; private var dockFrom = 0f; private var dockSpeed = 0f; private var dockAt = 0L; private var dockSettles = false
     private var swipesDock = false
     private val dockArea = RectF()                 // where the pins are; a page is as wide (or high) as this
+    // names under the dock icons (Settings, Dock, Icons; BoardDockLabels has the rules)
+    private var dockLabels = BoardDockLabels.Look()
+    private val dockLabelSpring = BoardTidySpring()           // 0 = icons alone, 1 = with names
+    private val dockLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private fun readDockLabels(p: android.content.SharedPreferences) {
+        val look = BoardDockLabels.look(p.all); val to = if (look.shown) 1f else 0f; val now = android.os.SystemClock.uptimeMillis()
+        if (width == 0 || reduceMotion) { dockLabelSpring.start(to, to, now); dockLabelSpring.step(now + BoardTidySpring.DURATION_MS) }
+        else if (look.shown != dockLabels.shown) { if (dockLabelSpring.running) dockLabelSpring.retarget(to, now) else dockLabelSpring.start(dockLabelSpring.value, to, now) }
+        dockLabels = look
+        dockLabelPaint.typeface = BoardHomeIconStyle.family(look.font)?.let { Typeface.create(it, Typeface.NORMAL) } ?: uiFont
+    }
+    /** A pin in its slot: the icon, smaller when its name stands under it. */
+    private fun drawPin(canvas: Canvas, app: BoardApp, x: Float, y: Float, w: Float, h: Float) {
+        val t = dockLabelSpring.value
+        if (t <= 0f) { tileFor(canvas, app, x, y, w, h); return }
+        val gap = dp(3); val size = BoardDockLabels.textSize(dp(11) * minOf(fontScale, 1.3f), h, h, gap)
+        val high = BoardDockLabels.icon(h, BoardDockLabels.labelled(h, h, size, gap), t); val wide = high * w / h
+        tileFor(canvas, app, x + (w - wide) / 2, y, wide, high)
+        val ink = BoardDockLabels.ink(dockLabels.color, BoardTheme.railInk)
+        dockLabelPaint.textSize = size; val room = w + dp(10); var name = app.label
+        while (name.length > 2 && dockLabelPaint.measureText(name) > room) name = name.dropLast(if (name.endsWith("…")) 2 else 1) + "…"
+        val base = y + h - dp(1); val alpha = (t * 255).roundToInt().coerceIn(0, 255)
+        if (!BoardDockLook.barVisible(dockBgOn, pickedUp)) {                  // no bar behind the names: each stands on a plate of its own
+            val half = dockLabelPaint.measureText(name) / 2 + dp(4)
+            dockLabelPaint.color = BoardDockLabels.backing(ink, BoardTheme.railFill, Color.WHITE, Color.BLACK) { a, b -> androidx.core.graphics.ColorUtils.calculateContrast(a, b) }; dockLabelPaint.alpha = alpha
+            canvas.drawRoundRect(x + w / 2 - half, base - size * .86f, x + w / 2 + half, base + size * .24f, dp(4), dp(4), dockLabelPaint)
+        }
+        dockLabelPaint.color = ink; dockLabelPaint.alpha = alpha
+        canvas.drawText(name, x + w / 2, base, dockLabelPaint)
+    }
+
     private fun dockPerPage(a: BoardEngine.Layout) = if (a.shelf == "rail") 6 else 4
     private fun dockWay() = maxOf(1f, if (currentLayout().shelf == "rail") dockArea.height() else dockArea.width())
     private fun releaseDock(speed: Float) {
@@ -1281,7 +1313,7 @@ class BoardLauncherView(context: Context) : View(context) {
         drawDockDots(canvas, px + pw + dp(10), dockArea.centerY(), true)
         dockPins(canvas, a) { app, i, shift, live ->
             val tx = dp(tileX); val ty = dp(y + offs[i]) + shift
-            tileFor(canvas, app, tx, ty, dp(tileW), dp(tileH))
+            drawPin(canvas, app, tx, ty, dp(tileW), dp(tileH))
             if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), ty, dp(12))
             if (live) hits.add(Hit(RectF(tx, ty, tx + dp(tileW), ty + dp(tileH)), null, app, {}))
         }
@@ -1338,7 +1370,7 @@ class BoardLauncherView(context: Context) : View(context) {
         drawDockDots(canvas, bx + bw / 2, by - dp(9), false)
         dockPins(canvas, a) { app, i, shift, live ->
             val tx = dp(innerX + xs[i]) + shift; val tyy = dp(ty)
-            tileFor(canvas, app, tx, tyy, dp(tileW), dp(tileH))
+            drawPin(canvas, app, tx, tyy, dp(tileW), dp(tileH))
             if (badgesEnabled && BoardNotifications.has(app.pkg)) drawBadge(canvas, tx + dp(tileW), tyy, dp(12))
             if (live) hits.add(Hit(RectF(tx, tyy, tx + dp(tileW), tyy + dp(tileH)), null, app, {}))
         }
