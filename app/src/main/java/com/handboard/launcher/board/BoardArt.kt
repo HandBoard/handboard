@@ -265,17 +265,18 @@ object BoardArt {
     private val shapes = HashMap<Long, android.graphics.Path>()                 // the outline for every tile size on screen
     private val shapeEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.BLACK }
 
-    private fun shapeFor(w: Float, h: Float): android.graphics.Path = shapes.getOrPut(w.toRawBits().toLong() shl 32 or h.toRawBits().toLong()) {
-        if (shapes.size > 24) shapes.clear()                                     // sizes that a slider ran through
-        val pts = BoardIconShape.outline(iconShape); val p = android.graphics.Path()
+    private val folderShapes = HashMap<BoardIconShape.Shape, HashMap<Long, android.graphics.Path>>()
+    private fun shapeFor(kind: BoardIconShape.Shape, w: Float, h: Float): android.graphics.Path = (if (kind == iconShape) shapes else folderShapes.getOrPut(kind) { HashMap() }).getOrPut(w.toRawBits().toLong() shl 32 or h.toRawBits().toLong()) {
+        if (shapes.size > 24) shapes.clear(); if ((folderShapes[kind]?.size ?: 0) > 24) folderShapes[kind]?.clear()                                     // sizes that a slider ran through
+        val pts = BoardIconShape.outline(kind); val p = android.graphics.Path()
         for (i in pts.indices step 2) { val x = (pts[i] * w).toFloat(); val y = ((h - w) / 2 + pts[i + 1] * w).toFloat(); if (i == 0) p.moveTo(x, y) else p.lineTo(x, y) }
         p.close(); p
     }
 
     /** Draws a tile in the chosen shape: a little bigger than the shape, so the square frame of the tile is outside, and with an edge of its own. */
-    fun clipped(canvas: Canvas, left: Float, top: Float, w: Float, h: Float, grow: Float = GROW, body: () -> Unit) {
-        if (iconShape == BoardIconShape.Shape.THEME) { body(); return }
-        val p = shapeFor(w, h); val at = canvas.save()
+    fun clipped(canvas: Canvas, left: Float, top: Float, w: Float, h: Float, grow: Float = GROW, shape: BoardIconShape.Shape = iconShape, body: () -> Unit) {
+        if (shape == BoardIconShape.Shape.THEME) { body(); return }
+        val p = shapeFor(shape, w, h); val at = canvas.save()
         canvas.translate(left, top)
         val inside = canvas.save()
         canvas.clipPath(p); canvas.scale(grow, grow, w / 2, h / 2); canvas.translate(-left, -top)

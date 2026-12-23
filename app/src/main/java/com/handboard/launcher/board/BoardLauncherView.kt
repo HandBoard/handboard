@@ -141,6 +141,8 @@ class BoardLauncherView(context: Context) : View(context) {
         BoardArt.iconShape = BoardIconShape.parse(p.getString("set:icShape", null))
         jiggles = p.getBoolean("set:jiggle", true)
         labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
+        folderPreview = p.getString("set:fPreview", null); folderBack = BoardFolderStyle.shape(p.getString("set:fBg", null))
+        folderAlpha = BoardFolderStyle.alpha(p.getInt("set:fBgAlpha", 0)); folderScale = p.getInt("set:fIconScale", BoardFolderStyle.FULL_SCALE)
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
@@ -1065,30 +1067,38 @@ class BoardLauncherView(context: Context) : View(context) {
         }
     }
 
-    private fun drawFolderTile(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) = BoardArt.clipped(canvas, x, y, w, h, 1f) { drawFolderFace(canvas, folder, x, y, w, h) }
-    private fun drawFolderFace(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) {
+    private var folderPreview: String? = null; private var folderBack: BoardIconShape.Shape? = BoardIconShape.Shape.THEME
+    private var folderAlpha = 255; private var folderScale = BoardFolderStyle.FULL_SCALE
+    private fun drawFolderTile(canvas: Canvas, folder: FolderItem, x: Float, y: Float, w: Float, h: Float) {
+        val back = folderBack
+        if (back != null && folderAlpha > 0) {
+            val layer = if (folderAlpha < 255) canvas.saveLayerAlpha(x - 2, y - 2, x + w + 2, y + h + 2, folderAlpha) else -1
+            // a shape chosen for folders wins over the shape of all icons
+            BoardArt.clipped(canvas, x, y, w, h, 1f, if (back == BoardIconShape.Shape.THEME) BoardArt.iconShape else back) { drawFolderFace(canvas, x, y, w, h) }
+            if (layer >= 0) canvas.restoreToCount(layer)
+        }
+        val minis = BoardFolderStyle.minis(folderPreview, folder.apps.size, folderScale)
+        for (k in minis.indices.reversed()) {
+            val m = minis[k]; val app = folder.apps[k]; val s = m.size * w; val l = x + m.x * w; val t = y + (h - w) / 2 + m.y * w
+            if (m.turn != 0f) { canvas.save(); canvas.rotate(m.turn, l + s / 2, t + s / 2) }
+            BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, l, t, s, s)
+            if (m.turn != 0f) canvas.restore()
+        }
+    }
+    /** Where the tile of a folder is, for its window to grow out of. */
+    fun tileRect(item: BoardItem): RectF? { val a = currentLayout(); return hits.firstOrNull { it.item === item }?.rect?.let { RectF(it.left, it.top, it.left + dp(a.t), it.top + dp(a.th)) } }
+
+    private fun drawFolderFace(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
         // cream field + black edge + 1px bevel (highlight top-left, shade bottom-right) + 2x2 mini previews
         fill.shader = null; fill.color = case; canvas.drawRect(x + px1, y + px1, x + w - px1, y + h - px1, fill)
         fill.color = hiTok; canvas.drawRect(x + px1, y + px1, x + w - px1, y + 2 * px1, fill); canvas.drawRect(x + px1, y + px1, x + 2 * px1, y + h - px1, fill)
         fill.color = loTok; canvas.drawRect(x + px1, y + h - 2 * px1, x + w - px1, y + h - px1, fill); canvas.drawRect(x + w - 2 * px1, y + px1, x + w - px1, y + h - px1, fill)
         stroke.color = line; stroke.strokeWidth = px1; canvas.drawRect(x + px1 / 2, y + px1 / 2, x + w - px1 / 2, y + h - px1 / 2, stroke)
-        // recessed preview well (1px dark groove), centered
+        // recessed preview well (1px dark groove), centered; the small icons are drawn over it
+        if (folderPreview != null && folderPreview != "Grid") return
         val wellPad = w * 0.15f
         val wellX = x + wellPad; val wellY = y + wellPad; val wellW = w - 2 * wellPad; val wellH = h - 2 * wellPad
         stroke.color = loTok; stroke.strokeWidth = px1; canvas.drawRect(wellX, wellY, wellX + wellW, wellY + wellH, stroke)
-        // up to 4 mini app tiles, rows centered within the well
-        val apps = folder.apps.take(4); val n = apps.size
-        if (n == 0) return
-        val gap = wellW * 0.08f
-        val mw = (wellW - gap) / 2f
-        val usedRows = (n + 1) / 2
-        val startY = wellY + (wellH - (usedRows * mw + (usedRows - 1) * gap)) / 2
-        apps.forEachIndexed { i, app ->
-            val r = i / 2; val c = i % 2
-            val rowCount = if (r == usedRows - 1) n - r * 2 else 2
-            val startX = wellX + (wellW - (rowCount * mw + (rowCount - 1) * gap)) / 2
-            BoardArt.drawApp(canvas, app.label, app.pkg, app.icon, startX + c * (mw + gap), startY + r * (mw + gap), mw, mw)
-        }
     }
 
     private fun tileFor(canvas: Canvas, app: BoardApp, x: Float, y: Float, w: Float, h: Float) {

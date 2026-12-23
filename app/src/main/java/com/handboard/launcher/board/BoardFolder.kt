@@ -32,8 +32,43 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
     var onRenameRequest: (FolderItem) -> Unit = {}
     val isOpen get() = overlay != null
 
+    /** What the window shows (Settings, Folders). */
+    var style: () -> BoardFolderStyle.Window = { BoardFolderStyle.Window() }
+    /** The tile of the folder on the home, in root coordinates: the window grows out of it and goes back into it. */
+    var tileOf: (FolderItem) -> RectF? = { null }
+    private var window: View? = null
+    private var folderShown: FolderItem? = null
+    private var open = 0f                                 // 0 = in the tile, 1 = open
+    private var mover: android.animation.ValueAnimator? = null
+
+    /** The window between its tile and its place. */
+    private fun place(p: Float, tile: RectF?) {
+        open = p; val w = window ?: return
+        (w.parent as? View)?.background?.alpha = (255 * p).toInt().coerceIn(0, 255)
+        if (tile == null || w.width == 0) { val s = 0.9f + 0.1f * p; w.scaleX = s; w.scaleY = s; w.alpha = p; return }
+        val from = tile.width() / w.width; val s = from + (1f - from) * p
+        w.scaleX = s; w.scaleY = s; w.alpha = (p * 4f).coerceAtMost(1f)
+        w.translationX = (tile.centerX() - (w.left + w.width / 2f)) * (1f - p); w.translationY = (tile.centerY() - (w.top + w.height / 2f)) * (1f - p)
+    }
+    /** Opens or closes from where the window is now, so it can turn round half way. */
+    private fun move(to: Float, tile: RectF?, end: () -> Unit) {
+        mover?.cancel()
+        if (act.getSharedPreferences("board", android.content.Context.MODE_PRIVATE).getBoolean("set:still", false)) { place(to, tile); end(); return }
+        mover = android.animation.ValueAnimator.ofFloat(open, to).apply {
+            duration = (if (to > 0f) 320 else 220).toLong(); interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
+            addUpdateListener { place(it.animatedValue as Float, tile) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var off = false
+                override fun onAnimationCancel(a: android.animation.Animator) { off = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!off) end() }
+            })
+            start()
+        }
+    }
+
     fun show(folder: FolderItem) {
-        hide()
+        drop()
+        val look = style()
         val scrim = FrameLayout(act)
         scrim.setBackgroundColor(BoardTheme.scrim)
         scrim.setOnClickListener { hide() }
@@ -41,8 +76,9 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
         val win = LinearLayout(act)
         win.orientation = LinearLayout.VERTICAL
         win.setOnClickListener { }
-        val cols = max(2, min(folder.apps.size, 4))
-        val lp = FrameLayout.LayoutParams(dp(96).toInt() * cols + dp(24).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        val cell = dp(96) * max(1f, look.iconScale)
+        val cols = BoardFolderStyle.columns(folder.apps.size, look.columns, ((root.width - dp(40)) / cell).toInt())
+        val lp = FrameLayout.LayoutParams(cell.toInt() * cols + dp(24).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.gravity = Gravity.CENTER
         win.layoutParams = lp
         win.background = BoardKitArt.window(d) ?: android.graphics.drawable.LayerDrawable(arrayOf(
@@ -55,19 +91,30 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
         win.addView(FolderBar(act, folder.name, { hide() }, { onRenameRequest(folder) }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28).toInt()))
 
         val scroll = ScrollView(act)
-        val grid = Grid(act, folder, cols) { app -> app.launch(null); hide() }
+        val grid = Grid(act, folder, cols, look) { app -> app.launch(null); if (look.closes) hide() }
         scroll.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         win.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         scrim.addView(win)
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        overlay = scrim
-        BoardAnim.growIn(win)
+        overlay = scrim; window = win; folderShown = folder; open = 0f
+        win.alpha = 0f
+        win.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                v.removeOnLayoutChangeListener(this); if (overlay === scrim) { val tile = tileOf(folder); place(0f, tile); move(1f, tile) {} }
+            }
+        })
     }
 
-    fun hide() { val o = overlay ?: return; overlay = null; BoardAnim.growOut(o as android.view.ViewGroup) { root.removeView(o) } }
+    /** Takes the window away at once. */
+    private fun drop() { mover?.cancel(); mover = null; closing?.let { root.removeView(it) }; closing = null; overlay?.let { root.removeView(it) }; overlay = null; window = null }
+    private var closing: View? = null
 
-    private fun min(a: Int, b: Int) = if (a < b) a else b
+    fun hide() {
+        val o = overlay ?: return; overlay = null; closing = o
+        o.isClickable = false
+        move(0f, folderShown?.let { tileOf(it) }) { root.removeView(o); if (closing === o) { closing = null; window = null } }
+    }
 
     @SuppressLint("ViewConstructor")
     inner class FolderBar(ctx: android.content.Context, val title: String, val onClose: () -> Unit, val onTitle: () -> Unit) : View(ctx) {
@@ -99,12 +146,15 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
     }
 
     @SuppressLint("ViewConstructor")
-    inner class Grid(ctx: android.content.Context, val folder: FolderItem, val cols: Int, val onLaunch: (BoardApp) -> Unit) : View(ctx) {
+    inner class Grid(ctx: android.content.Context, val folder: FolderItem, val cols: Int, private val look: BoardFolderStyle.Window, val onLaunch: (BoardApp) -> Unit) : View(ctx) {
         private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont; textAlign = Paint.Align.CENTER; color = ink }
-        private val cellW = dp(96); private val tile = dp(56); private val cellH = dp(92)
+        private val tile = dp(56) * look.iconScale; private val cellW = dp(96) * max(1f, look.iconScale)
+        private val cellH = tile + (if (look.labels) dp(20) + dp(14) * look.labelScale else dp(18))
         private val hitRects = ArrayList<Pair<RectF, BoardApp>>()
         private val a11y = BoardTileA11y(this, { hitRects }) { app -> onLaunch(app) }
         init { androidx.core.view.ViewCompat.setAccessibilityDelegate(this, a11y) }
+        /** The app at a place in this view. */
+        fun appAt(x: Float, y: Float): BoardApp? = hitRects.firstOrNull { it.first.contains(x, y) }?.second
         override fun dispatchHoverEvent(e: MotionEvent): Boolean = a11y.dispatchHoverEvent(e) || super.dispatchHoverEvent(e)
         override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = a11y.dispatchKeyEvent(e) || super.dispatchKeyEvent(e)
         override fun onMeasure(w: Int, h: Int) {
@@ -117,8 +167,11 @@ class BoardFolder(private val act: Activity, private val root: FrameLayout) {
             folder.apps.forEachIndexed { i, app ->
                 val cx = pad + (i % cols) * cellW + cellW / 2; val top = dp(6) + (i / cols) * cellH
                 BoardArt.drawApp(c, app.label, app.pkg, app.icon, cx - tile / 2, top, tile, tile)
-                txt.textSize = dp(12)
-                c.drawText(app.label.take(12), cx, top + tile + dp(14), txt)
+                if (look.labels) {
+                    txt.textSize = dp(12) * look.labelScale; var name = app.label
+                    while (name.length > 2 && txt.measureText(name) > cellW - dp(6)) name = name.dropLast(if (name.endsWith("…")) 2 else 1) + "…"
+                    c.drawText(name, cx, top + tile + dp(2) + dp(12) * look.labelScale, txt)
+                }
                 hitRects.add(RectF(cx - cellW / 2, top, cx + cellW / 2, top + cellH) to app)
             }
             a11y.drawn()

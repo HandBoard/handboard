@@ -9,14 +9,14 @@ object BoardLive {
     val KEYS = setOf(
         "lock", "wpDim", "wpDimAmt", "homeIconSize", "homeLabelSize", "homeLabelLines", "homeLabelColor", "homeLabelShadow", "homeLabelBg",
         "iconPack", "dockIconSize", "dockBgOn", "drSort", "still", "haptics", "gSwUp", "gSwDown", "gSw2Up", "gSw2Down", "gPinchIn", "gPinchOut",
-        "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape", "homeLabelFont", "lpShortcuts", "lpMax", "lpEdit", "lpInfo", "jiggle"
+        "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape", "fPreview", "fBg", "fBgAlpha", "fIconScale", "fIconSize", "fLabel", "fLabelSize", "fCols", "fAutoClose", "homeLabelFont", "lpShortcuts", "lpMax", "lpEdit", "lpInfo", "jiggle"
     )
 
     /** Handled by the launcher itself, not through a set: key. */
     val OWN = setOf("night", "theme", "uiFont", "names", "badgesOn", "badgeStyle", "manageHidden", "homePages", "editHome")
 
     /** Settings turns see-through while one of these is dragged, so the real home screen shows the change. */
-    val PEEK = setOf("gridRows", "gridCols", "wpDimAmt", "homeIconSize", "dockIconSize", "badgeSize")
+    val PEEK = setOf("fBgAlpha", "fIconScale", "gridRows", "gridCols", "wpDimAmt", "homeIconSize", "dockIconSize", "badgeSize")
 
     /** Shown: information, actions that lead somewhere, and choices that take effect. */
     fun shown(type: String, key: String?, hasAction: Boolean): Boolean = when (type) {

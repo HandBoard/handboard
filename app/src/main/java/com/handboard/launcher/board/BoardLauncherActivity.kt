@@ -80,6 +80,8 @@ class BoardLauncherActivity : Activity() {
         menu.onHide = { app -> setHidden(app.pkg, true); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } }
         folder = BoardFolder(this, root)
         folder.onChanged = { saveFolders() }
+        folder.tileOf = { f -> view.tileRect(f) }
+        folder.style = { BoardFolderStyle.window(prefs.getInt("set:fCols", 4), prefs.getInt("set:fIconSize", 100), prefs.getBoolean("set:fLabel", true), prefs.getString("set:fLabelSize", null), prefs.getBoolean("set:fAutoClose", true)) }
         folder.onRenameRequest = { f -> prompt.show("Rename folder", f.name) { n -> renameFolder(f, n.ifBlank { "Folder" }); showFolder(f) } }
         view.onOpenFolder = { f -> showFolder(f) }
         view.onTakeOut = { f, app, at -> takeOut(f, app, at) }
@@ -575,12 +577,7 @@ class BoardLauncherActivity : Activity() {
     }
 
     /** The app under a point of the folder grid: 96 x 92 dp cells, centred, 6 dp from the top, as BoardFolder draws them. */
-    private fun folderAppAt(grid: BoardFolder.Grid, x: Float, y: Float): BoardApp? {
-        val d = resources.displayMetrics.density
-        val col = Math.floor(((x - (grid.width - grid.cols * 96 * d) / 2f) / (96 * d)).toDouble()).toInt()
-        val row = Math.floor(((y - 6 * d) / (92 * d)).toDouble()).toInt()
-        return if (col in 0 until grid.cols && row >= 0) grid.folder.apps.getOrNull(row * grid.cols + col) else null
-    }
+    private fun folderAppAt(grid: BoardFolder.Grid, x: Float, y: Float): BoardApp? = grid.appAt(x, y)
 
     /** With a side rail both messages sit at the bottom edge: the tidy bar moves up, so each Undo can be reached. */
     private fun keepSnackVisible() {
