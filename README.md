@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.61.0 — Wire Widget Look: Padding, Corners, Radius, Frame** (wire Widget Look: Padding, Corners, Radius, Frame).
 - **v0.60.0 — Widgets grow with your finger** (widgets grow with your finger).
 - **v0.59.0 — Badges where you want them: on the home pages, in the dock, or both** (badges where you want them: on the home pages, in the dock, or both).
 - **v0.58.0 — One font, text size and accent colour for the whole launcher** (one font, text size and accent colour for the whole launcher).
