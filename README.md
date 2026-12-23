@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.55.0 — The search box: shape, colour and transparency** (the search box: shape, colour and transparency).
 - **v0.54.0 — Names under the dock icons** (names under the dock icons).
 - **v0.53.0 — Dock: pages, hide it, and drop an app on it** (dock: pages, hide it, and drop an app on it).
 - **v0.52.0 — App names in the drawer: size, lines, colour and background** (app names in the drawer: size, lines, colour and background).
