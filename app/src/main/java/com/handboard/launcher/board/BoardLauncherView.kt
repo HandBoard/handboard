@@ -186,6 +186,8 @@ class BoardLauncherView(context: Context) : View(context) {
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
         badgePlaces = BoardBadgePlaces.places(p.all)
         wallMode = BoardWallpaperSource.fromPrefs(p.all)
+        pageFx = BoardPageFx.fromPrefs(p.all)
+        pageSpeed = BoardPageFx.level(p.all[BoardPageFx.SPEED_KEY])
         val ink = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: this.ink
         labelPlate = BoardWallpaperSource.plate(ink, BoardTheme.paper, BoardTheme.ink, ::contrastRatio)
         labelPlateInk = BoardWallpaperSource.ink(ink, labelPlate, BoardTheme.paper, BoardTheme.ink, ::contrastRatio)
@@ -675,22 +677,27 @@ class BoardLauncherView(context: Context) : View(context) {
 
     // page-turn spring
     private var pageOff = 0f                      // how far the page is from its place now
-    private var pageFrom = 0f; private var pageSpeed = 0f; private var settleStart = 0L; private var settling = false
+    private var pageFrom = 0f; private var pageVelocity = 0f; private var settleStart = 0L; private var settling = false
     private var sideways = false                   // the finger moves the page
     private var wentLeft = false                   // this swipe has gone to the left at some point
     private var grabbedAt = 0f                     // where the page was when it was caught
     private var speedo: android.view.VelocityTracker? = null
 
+    // how pages turn: Settings, Home screen, Pages
+    private var pageFx = BoardPageFx.Effect.STANDARD
+    private var pageSpeed = BoardPageFx.DEFAULT_LEVEL
+    private val pagePose = BoardPageFx.Pose()
+
     /** Lets the page go from where it is: it settles in its place with a spring that starts at the finger's speed. */
     private fun release(speed: Float) {
         if (reduceMotion || pageOff == 0f && speed == 0f) { pageOff = 0f; settling = false; invalidate(); return }
-        pageFrom = pageOff; pageSpeed = speed; settleStart = System.nanoTime(); settling = true; postInvalidateOnAnimation()
+        pageFrom = pageOff; pageVelocity = speed; settleStart = System.nanoTime(); settling = true; postInvalidateOnAnimation()
     }
     private fun pageWay() = width - dp(currentLayout().left)
     private fun stepSettle() {
         if (!settling) return
         val t = (System.nanoTime() - settleStart) / 1e9f
-        pageOff = BoardPaging.spring(pageFrom, pageSpeed, t)
+        pageOff = BoardPageFx.spring(pageFrom, pageVelocity, t, pageSpeed)
         if (t > 0.9f || t > 0.12f && abs(pageOff) < 0.6f) { pageOff = 0f; settling = false }
     }
 
@@ -1064,9 +1071,18 @@ class BoardLauncherView(context: Context) : View(context) {
         stepSettle(); stepIconSwipe()
         if (gliding) { val t = System.nanoTime(); glideDt = ((t - glideAt) / 1e9f).coerceIn(0f, 0.05f); glideAt = t; stillMoving = false }
         val off = pageOff
-        drawScreen(canvas, a, page, off, off == 0f)
-        if (off > 0f && page > 0) drawScreen(canvas, a, page - 1, off - contentW, false)
-        if (off < 0f && page < screens - 1) drawScreen(canvas, a, page + 1, off + contentW, false)
+        val other = if (off > 0f && page > 0) page - 1 else if (off < 0f && page < screens - 1) page + 1 else -1
+        if (other < 0) drawScreen(canvas, a, page, off, off == 0f)
+        else {
+            // a widget is a view of its own and only slides: with one on either page both pages slide
+            val fx = if (hasWidget(page) || hasWidget(other)) BoardPageFx.Effect.STANDARD else pageFx
+            val off2 = if (other < page) off - contentW else off + contentW
+            // the page that lies below is drawn first: in a stack the right one, else the one farther away
+            val otherFirst = if (fx == BoardPageFx.Effect.STACK) other > page else abs(off2) > abs(off)
+            if (otherFirst) drawTurning(canvas, a, other, off2, contentW, fx)
+            drawTurning(canvas, a, page, off, contentW, fx)
+            if (!otherFirst) drawTurning(canvas, a, other, off2, contentW, fx)
+        }
 
         stepDock()
         if (dockLabelSpring.running && dockLabelSpring.step(android.os.SystemClock.uptimeMillis())) postInvalidateOnAnimation()
@@ -1092,6 +1108,20 @@ class BoardLauncherView(context: Context) : View(context) {
             val li = screen * leavesPerPage + slot
             if (li < leaves.size) drawLeaf(canvas, a, leafX, leaves[li], dx, record, if (li == gapLeaf) gapAt else -1)
         }
+    }
+
+    private fun hasWidget(screen: Int) = (screen * leavesPerPage until (screen + 1) * leavesPerPage).any { li -> leaves.getOrNull(li)?.any { it is WidgetItem } == true }
+
+    /** One of the two pages of a turn, in the chosen scroll effect (Settings, Home screen, Pages). [dx] is how far the page is from its place. */
+    private fun drawTurning(canvas: Canvas, a: BoardEngine.Layout, screen: Int, dx: Float, w: Float, fx: BoardPageFx.Effect) {
+        if (fx == BoardPageFx.Effect.STANDARD) { drawScreen(canvas, a, screen, dx, false); return }
+        val pose = BoardPageFx.pose(fx, dx / w, w, height.toFloat(), pagePose)
+        if (BoardPageFx.hidden(pose, w)) return
+        val left = width - w
+        val saved = if (pose.alpha < 1f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), BoardPageFx.alphaByte(pose.alpha)) else canvas.save()
+        canvas.translate(pose.tx, pose.ty); canvas.scale(pose.sx, pose.sy, left + pose.px, pose.py)
+        drawScreen(canvas, a, screen, 0f, false)
+        canvas.restoreToCount(saved)
     }
 
     private fun drawLeaf(canvas: Canvas, a: BoardEngine.Layout, leafX: Double, page: List<BoardItem>, dx: Float, record: Boolean, gap: Int) {

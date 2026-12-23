@@ -7,7 +7,7 @@ package com.handboard.launcher.board
 object BoardLive {
     /** Read by the home screen, dock, drawer or launcher under set:<key>. */
     val KEYS = setOf(
-        "lock", "newApps", "wpDim", "wpDimAmt", "wpSource", "homeIconSize", "homeLabelSize", "homeLabelLines", "homeLabelColor", "homeLabelShadow", "homeLabelBg",
+        "lock", "newApps", "scrollFx", "scrollSpeed", "wpDim", "wpDimAmt", "wpSource", "homeIconSize", "homeLabelSize", "homeLabelLines", "homeLabelColor", "homeLabelShadow", "homeLabelBg",
         "iconPack", "dockIconSize", "dockBgOn", "dockShow", "dockPages", "dockInfinite", "drSort", "still", "haptics", "gSwUp", "gSwDown", "gSw2Up", "gSw2Down", "gPinchIn", "gPinchOut",
         "dockLabel", "dockLabelColor", "dockLabelFont",
         "gridRows", "gridCols", "gDouble", "badgeColor", "badgePos", "badgeSize", "icShape", "padW", "padH", "orient", "fPreview", "fBg", "fBgAlpha", "fIconScale", "fIconSize", "fLabel", "fLabelSize", "fCols", "fAutoClose", "homeLabelFont", "lpShortcuts", "lpMax", "lpEdit", "lpInfo", "jiggle", "swUpIcon", "swDownIcon", "drStyle", "drCols", "drIconSize", "drLabel", "drLabelSize", "drLabelLines", "drLabelColor", "drLabelBg", "sbStyle", "sbColor", "sbAlpha",

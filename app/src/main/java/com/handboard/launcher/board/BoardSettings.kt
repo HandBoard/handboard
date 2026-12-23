@@ -191,6 +191,17 @@ class BoardSettings(private val act: Activity, private val root: FrameLayout) {
             .withEndAction { root.removeView(o) }.start()
     }
 
+    /** The Back key: one step at a time. A list of choices closes, a page goes to the page above it, the first page closes Settings. */
+    fun back() {
+        when {
+            popups.isNotEmpty() -> clearPopups()
+            subPage != null -> { subPage = null; rebuild() }
+            narrow && !showingList -> { showingList = true; rebuild() }
+            query.isNotEmpty() -> searchField?.setText("")
+            else -> hide()
+        }
+    }
+
     private fun rebuild() { applyPaneVisibility(); buildSbody(); buildMbar(); buildDetail() }
 
     private fun applyPaneVisibility() {

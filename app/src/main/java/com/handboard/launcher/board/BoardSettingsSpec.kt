@@ -35,7 +35,7 @@ object BoardSettingsSpec {
         Row(listOf("Home screen","Page indicator","Indicator"), "select", "piPos", "Position", "Above dock", opts=listOf("Above dock" to "Above dock","Top of screen" to "Top of screen")),
         Row(listOf("Home screen","Page indicator","Indicator"), "color", "piColor", "Colour", "#FFFFFF"),
         Row(listOf("Home screen","Page indicator","Indicator"), "toggle", "piFade", "Hide when not scrolling", false),
-        Row(listOf("Home screen","Pages"), "select", "scrollFx", "Scroll effect", "Standard", opts=listOf("Standard" to "Standard","Zoom" to "Zoom","Cube in" to "Cube in","Cube out" to "Cube out","Stack" to "Stack","Carousel" to "Carousel","Flip" to "Flip","Wave" to "Wave","Fade" to "Fade")),
+        Row(listOf("Home screen","Pages"), "select", "scrollFx", "Scroll effect", "Standard", opts=BoardPageFx.effects(), live="speed"),
         Row(listOf("Home screen","Pages"), "slider", "scrollSpeed", "Scroll speed", 5, min=1, max=10, live="speed"),
         Row(listOf("Home screen","Pages"), "toggle", "infinite", "Infinite scroll", false),
         Row(listOf("Home screen","Pages"), "toggle", "overscroll", "Overscroll effect", true),

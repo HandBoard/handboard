@@ -1126,7 +1126,7 @@ class BoardLauncherActivity : Activity() {
             iconPicker.isOpen -> iconPicker.hide()
             pagesWindow.isOpen -> pagesWindow.hide()
             view.edit.isActive -> endEdit()
-            settings.isOpen -> settings.hide()
+            settings.isOpen -> settings.back()
             folder.isOpen -> folder.hide()
             margin.isOpen -> margin.hide()
             index.isOpen -> index.hide()
