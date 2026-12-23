@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.58.0 — One font, text size and accent colour for the whole launcher** (one font, text size and accent colour for the whole launcher).
 - **v0.57.0 — Real app icons, or all icons in the colours of your theme** (real app icons, or all icons in the colours of your theme).
 - **v0.56.0 — Room around your icons, and portrait or landscape** (settings, Home screen, Layout: five steps of room at the sides and above and below your icons, shown on your real home at once, and the choice to keep the home in portrait or landscape. Medium is the page as you know it).
 - **v0.55.0 — The search box: shape, colour and transparency** (the search box: shape, colour and transparency).
