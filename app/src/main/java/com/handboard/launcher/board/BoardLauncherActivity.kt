@@ -49,6 +49,8 @@ class BoardLauncherActivity : Activity() {
     private lateinit var pagesWindow: BoardPagesWindow
     private lateinit var editBar: BoardEditBar
     private lateinit var iconPicker: BoardIconPicker
+    private lateinit var pinWindow: BoardPinWindow
+    private val shortcuts by lazy { BoardPinnedShortcuts(this) }
     private lateinit var widgetPicker: BoardWidgetPicker
     private lateinit var widgetBox: BoardWidgetBox
     private lateinit var widgetLayer: BoardWidgetLayer
@@ -66,7 +68,14 @@ class BoardLauncherActivity : Activity() {
         root.addView(widgetLayer, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         widgetPicker = BoardWidgetPicker(this, root, appWidgetManager); widgetBox = BoardWidgetBox(this, root, view)
         view.onWidgetHold = { w -> widgetBox.show(w, { view.removeWidget(w) }) { saveWidgetSizes(); saveFolders() } }
-        forgetRemovedWidgets()
+        forgetRemovedWidgets(); forgetRemovedShortcuts()
+        pinWindow = BoardPinWindow(this, root)
+        view.onShortcutTap = { s, r -> val at = android.graphics.Rect().also { r.round(it) }; if (!shortcuts.start(s, at)) android.widget.Toast.makeText(this, "${s.label} cannot be opened", android.widget.Toast.LENGTH_SHORT).show() }
+        view.onShortcutHold = { s, x, y ->
+            menu.show(BoardApp(s.label, s.pkg, s.icon) {}, x, y, own = listOf(
+                BoardPinRequests.RENAME_LABEL to { prompt.show("Rename shortcut", s.label) { n -> saveShortcutNames(BoardPinRequests.renamed(shortcutNames(), s.token, n)); loadApps() } },
+                BoardPinRequests.REMOVE_LABEL to { view.removeItem(s.token) }), ownOnly = true)
+        }
         BoardTileA11y.keepModal(root)
         index = BoardIndex(this, root)
         menu = BoardMenu(this, root)
@@ -185,7 +194,51 @@ class BoardLauncherActivity : Activity() {
                 .onFailure { android.widget.Toast.makeText(this, "No app for web search found", android.widget.Toast.LENGTH_SHORT).show() }
         }
         settings.onPickApp = { use -> index.show(allApps, "Open an app") { app -> use(app.pkg, app.label) } }
+        view.post { handlePin(intent) }
     }
+
+    // ---- "Add to home screen" of other apps (BoardPinRequests has the rules) ----
+    private fun shortcutNames(): Map<String, String> = runCatching { val o = org.json.JSONObject(prefs.getString(SHORTCUT_NAMES, "") ?: ""); o.keys().asSequence().associateWith { o.getString(it) } }.getOrDefault(emptyMap())
+    private fun saveShortcutNames(m: Map<String, String>) = prefs.edit().putString(SHORTCUT_NAMES, org.json.JSONObject(m).toString()).apply()
+
+    /** Like a widget, a removed shortcut is let go at the next start, so Undo brings it back working. */
+    private fun forgetRemovedShortcuts() {
+        val pinned = shortcuts.pinned()?.keys ?: return
+        val used = prefs.all.filterKeys { it != SHORTCUT_NAMES }.values.filterIsInstance<String>().filter { BoardPinRequests.PREFIX in it }
+        val gone = pinned.filter { t -> used.none { t in it } }
+        for (pkg in gone.mapNotNull { BoardPinRequests.parse(it)?.pkg }.distinct())
+            shortcuts.unpin(pkg, (pinned - gone.toSet()).mapNotNull { BoardPinRequests.parse(it) }.filter { it.pkg == pkg }.map { it.id })
+    }
+
+    private fun handlePin(i: Intent?) {
+        if (i == null) return
+        val req = runCatching { getSystemService(android.content.pm.LauncherApps::class.java)?.getPinItemRequest(i) }.getOrNull() ?: return
+        setIntent(Intent(Intent.ACTION_MAIN))                                    // asked once, also after the screen turns
+        val allow = BoardPinRequests.allow(prefs.all)
+        closeWindows()
+        val dpi = resources.displayMetrics.densityDpi
+        when (req.requestType) {
+            android.content.pm.LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT -> {
+                val info = req.shortcutInfo ?: return
+                if (!BoardPinRequests.allowed(allow, BoardPinRequests.Kind.SHORTCUT) || info.userHandle != android.os.Process.myUserHandle()) return
+                pinWindow.show(shortcuts.name(info), shortcuts.icon(info), {
+                    if (runCatching { req.isValid && req.accept() }.getOrDefault(false)) view.addWidget(shortcuts.item(info, shortcutNames()))
+                }) {}
+            }
+            android.content.pm.LauncherApps.PinItemRequest.REQUEST_TYPE_APPWIDGET -> {
+                val info = req.getAppWidgetProviderInfo(this) ?: return
+                if (!BoardPinRequests.allowed(allow, BoardPinRequests.Kind.WIDGET)) return
+                pinWindow.show(info.loadLabel(packageManager) ?: "Widget", info.loadPreviewImage(this, dpi) ?: info.loadIcon(this, dpi), {
+                    val id = appWidgetHost.allocateAppWidgetId()
+                    val bound = runCatching { appWidgetManager.bindAppWidgetIdIfAllowed(id, info.provider) }.getOrDefault(false)
+                    if (bound && runCatching { req.accept(Bundle().apply { putInt(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id) }) }.getOrDefault(false)) { widgetForHome = true; pendingWidgetId = id; configureWidget(id) }
+                    else appWidgetHost.deleteAppWidgetId(id)
+                }) {}
+            }
+        }
+    }
+
+    private fun closeWindows() { pinWindow.hide(); widgetPicker.hide(); widgetBox.hide(); iconPicker.hide(); pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() }
 
     /** Portrait, landscape or as the system says (Settings, Home screen, Layout, Screen orientation). */
     private fun holdScreen() { val want = BoardHomePadding.orientation(prefs.getString("set:orient", null)); if (requestedOrientation != want) requestedOrientation = want }
@@ -401,6 +454,11 @@ class BoardLauncherActivity : Activity() {
         order.mapNotNull { BoardFlow.idOf(it) }.distinct().forEach { id ->
             val size = sizes[id]; val info = appWidgetManager.getAppWidgetInfo(id)
             if (size != null && info != null) items.add(WidgetItem(id, info.loadLabel(packageManager) ?: "Widget", size))
+        }
+        val asked = order.filter { it.startsWith(BoardPinRequests.PREFIX) }.distinct()
+        if (asked.isNotEmpty()) {
+            val known = shortcuts.pinned(); val names = shortcutNames(); val there = asked.filter { t -> BoardPinRequests.parse(t)?.let { shortcuts.installed(it.pkg) } == true }.toSet()
+            for (t in BoardPinRequests.kept(asked, known?.keys, there.mapNotNull { BoardPinRequests.parse(it)?.pkg }.toSet())) (known?.get(t)?.let { shortcuts.item(it, names) } ?: shortcuts.placeholder(t, names))?.let { items.add(it) }
         }
         widgetLayer.keepOnly(items.filterIsInstance<WidgetItem>().map { it.id }.toSet())
         val kept = keptFolders()
@@ -798,7 +856,7 @@ class BoardLauncherActivity : Activity() {
         prefs.edit().putString("hidden", s.joinToString(",")).apply()
     }
 
-    private fun tokenOf(it: BoardItem) = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name; is WidgetItem -> BoardFlow.token(it.id) }
+    private fun tokenOf(it: BoardItem) = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name; is WidgetItem -> BoardFlow.token(it.id); is ShortcutItem -> it.token }
 
     private fun resetHome() {
         prefs.edit().remove("folders").remove("order").remove(BoardPageLayout.SAVED_KEY).apply()
@@ -952,17 +1010,19 @@ class BoardLauncherActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handlePin(intent)
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
         // Home pressed: close whatever is open; with nothing open, turn to the default page
-        val open = widgetPicker.isOpen || widgetBox.isOpen || iconPicker.isOpen || pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
+        val open = pinWindow.isOpen || widgetPicker.isOpen || widgetBox.isOpen || iconPicker.isOpen || pagesWindow.isOpen || menu.isOpen || settings.isOpen || folder.isOpen || margin.isOpen || index.isOpen
         if (endEdit()) return
-        if (open) { widgetPicker.hide(); widgetBox.hide(); iconPicker.hide(); pagesWindow.hide(); menu.hide(); settings.hide(); folder.hide(); margin.hide(); index.hide() } else view.goToDefaultPage()
+        if (open) closeWindows() else view.goToDefaultPage()
     }
 
     @Deprecated("home stays put")
     override fun onBackPressed() {
         when {
             menu.isOpen -> menu.hide()
+            pinWindow.isOpen -> pinWindow.hide()
             widgetBox.isOpen -> widgetBox.hide()
             widgetPicker.isOpen -> widgetPicker.hide()
             iconPicker.isOpen -> iconPicker.hide()
@@ -977,7 +1037,7 @@ class BoardLauncherActivity : Activity() {
     }
 
     companion object {
-        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102; private const val REQ_BIND = 9103
+        private const val REQ_PICK = 9101; private const val REQ_CONFIG = 9102; private const val REQ_BIND = 9103; private const val SHORTCUT_NAMES = "shortcutNames"
         private const val STEP_MS = 10_000L
         private const val OTHER = "\u0000"   // marks folders that a tidy step must not touch; never saved
     }

@@ -451,6 +451,10 @@ class BoardLauncherView(context: Context) : View(context) {
     // ---- widgets among the tiles (BoardFlow has the rules, BoardWidgetLayer the views) ----
     var widgets: BoardWidgetLayer? = null
     var onWidgetHold: (WidgetItem) -> Unit = {}
+    var onShortcutTap: (ShortcutItem, RectF) -> Unit = { _, _ -> }
+    var onShortcutHold: (ShortcutItem, Float, Float) -> Unit = { _, _, _ -> }
+    /** Takes one tile off the home; Undo brings it back. */
+    fun removeItem(token: String) { onLayoutWillChange(); glideFromHere(); showLeaves(leaves.map { l -> l.filterNot { tokenOf(it) == token } }); onLayoutChanged(); invalidate() }
     /** The finger on the home does something: it carries a tile, turns the page or pulls the drawer. */
     val hasFinger get() = pickedUp || moved
     private fun sizeOf(it: BoardItem?): BoardFlow.Size = if (it is WidgetItem) BoardFlow.trim(it.size, gridCols, gridRows) else BoardFlow.ONE
@@ -469,7 +473,7 @@ class BoardLauncherView(context: Context) : View(context) {
         return BoardFlow.Size(BoardFlow.cells(minW.toFloat(), dp(a.pitchX), dp(a.t), gridCols), BoardFlow.cells(minH.toFloat(), dp(a.pitch), dp(a.th + a.label), gridRows))
     }
     /** Puts a widget on the page shown, or on the next one with room for it, and goes there. */
-    fun addWidget(item: WidgetItem) {
+    fun addWidget(item: BoardItem) {
         onLayoutWillChange()
         val l = leaves.map { it.toMutableList() }.toMutableList(); if (l.isEmpty()) l.add(ArrayList())
         var at = (page * leavesPerPage until l.size).firstOrNull { fitsLeaf(l[it] + item) } ?: -1
@@ -543,6 +547,7 @@ class BoardLauncherView(context: Context) : View(context) {
         a11yApp(h) != null -> a11yApp(h)!!.label
         h.item is FolderItem -> (h.item as FolderItem).let { f -> "Folder ${f.name}, ${f.apps.size} ${if (f.apps.size == 1) "app" else "apps"}" }
         h.item is WidgetItem -> (h.item as WidgetItem).label + " widget"
+        h.item is ShortcutItem -> (h.item as ShortcutItem).label + " shortcut"
         else -> "Open app drawer"
     }
     /** A window lies over the home: its tiles are no screen reader nodes until it closes. */
@@ -583,7 +588,7 @@ class BoardLauncherView(context: Context) : View(context) {
                 if (BoardIconSwipe.claims(iconUp)) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(SWIPE_UP, iconUp.label))
                 if (BoardIconSwipe.claims(iconDown)) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(SWIPE_DOWN, iconDown.label))
             }
-            if (a11yApp(h) != null || h.item is FolderItem || h.item is WidgetItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
+            if (a11yApp(h) != null || h.item is FolderItem || h.item is WidgetItem || h.item is ShortcutItem) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
         }
         override fun onPerformActionForVirtualView(id: Int, action: Int, args: Bundle?): Boolean {
             if (id == UNDO_NODE) {
@@ -602,12 +607,14 @@ class BoardLauncherView(context: Context) : View(context) {
                     app != null -> { app.launch(null); true }
                     h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
                     h.item is WidgetItem -> false
+                    h.item is ShortcutItem -> { onShortcutTap(h.item as ShortcutItem, h.rect); true }
                     else -> { h.action(); true }
                 }
                 AccessibilityNodeInfoCompat.ACTION_LONG_CLICK -> when {
                     app != null -> { onAppLongPress(app, h.rect.centerX(), h.rect.centerY()); true }
                     h.item is FolderItem -> { onOpenFolder(h.item as FolderItem); true }
                     h.item is WidgetItem -> { onWidgetHold(h.item as WidgetItem); true }
+                    h.item is ShortcutItem -> { onShortcutHold(h.item as ShortcutItem, h.rect.centerX(), h.rect.centerY()); true }
                     else -> false
                 }
                 else -> false
@@ -681,7 +688,7 @@ class BoardLauncherView(context: Context) : View(context) {
     // ---- edit mode: tap selects, a drag takes the whole selection along, a swipe still turns the page ----
     val edit = BoardEditMode.State()
     var onEditChanged: () -> Unit = {}
-    fun tokenOf(it: BoardItem): String = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name; is WidgetItem -> BoardFlow.token(it.id) }
+    fun tokenOf(it: BoardItem): String = when (it) { is AppItem -> "a:" + it.app.pkg; is FolderItem -> "f:" + it.name; is WidgetItem -> BoardFlow.token(it.id); is ShortcutItem -> it.token }
     private fun isPicked(it: BoardItem) = edit.isActive && tokenOf(it) in edit.selected
     private fun toggle(item: BoardItem) { if (item is WidgetItem) return; edit.select(tokenOf(item)); haptic(); lastA11yKey = ""; invalidate(); onEditChanged() }
 
@@ -772,7 +779,7 @@ class BoardLauncherView(context: Context) : View(context) {
             val list = leaves.getOrNull(li).orEmpty().filter { !lifted(it) }
             val own = sizeOf(dragItem); val gap = if (li == gapLeaf) gapAt else -1          // a widget lands with its first cell where that is now
             val aim = BoardDragRules.aim(x - left - (own.w - 1) * dp(a.pitchX) / 2, y - top - (own.h - 1) * dp(a.pitch) / 2, dp(a.pitchX), dp(a.pitch), dp(a.t), dp(a.th),
-                spotsOf(list, gap), gap, gridCols) { n -> dragItem !is WidgetItem && list.getOrNull(n) !is WidgetItem }
+                spotsOf(list, gap), gap, gridCols) { n -> dragItem !is WidgetItem && dragItem !is ShortcutItem && list.getOrNull(n).let { it is AppItem || it is FolderItem } }
             val onto = list.getOrNull(aim.onto)
             if (onto != null && onto !== dragFolder) { dropItem = onto; handler.removeCallbacks(openGap); wantLeaf = gapLeaf; wantAt = gapAt }
             else if (aim.insert >= 0) {
@@ -911,7 +918,7 @@ class BoardLauncherView(context: Context) : View(context) {
                     when (BoardLock.onRelease(homeLocked, maxOf(far, hypot((e.x - downX).toDouble(), (e.y - downY).toDouble())), slop.toDouble())) {
                         // held in place -> context menu (apps) or open (folder)
                         BoardLock.Release.MENU -> if (edit.isActive) dragItem?.let { toggle(it) } else dragApp?.let { onAppLongPress(it, e.x, e.y) }
-                            ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) } ?: (dragItem as? WidgetItem)?.let { onWidgetHold(it) }
+                            ?: (dragItem as? FolderItem)?.let { onOpenFolder(it) } ?: (dragItem as? WidgetItem)?.let { onWidgetHold(it) } ?: (dragItem as? ShortcutItem)?.let { onShortcutHold(it, e.x, e.y) }
                         BoardLock.Release.DROP -> drop(e.x, e.y)
                         BoardLock.Release.NOTHING -> refuseDrag()
                     }
@@ -946,6 +953,7 @@ class BoardLauncherView(context: Context) : View(context) {
                         val opts = if (reduceMotion) null else android.app.ActivityOptions.makeScaleUpAnimation(this, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt())
                         app.launch(opts)
                     } else if (item is FolderItem) onOpenFolder(item)
+                    else if (item is ShortcutItem) onShortcutTap(item, h.rect)
                     else if (h != null) h.action()
                     else {
                         val now = e.eventTime
@@ -1140,6 +1148,7 @@ class BoardLauncherView(context: Context) : View(context) {
             is AppItem -> tileFor(canvas, item.app, x, y, w, h)
             is FolderItem -> drawFolderTile(canvas, item, x, y, w, h)
             is WidgetItem -> {}
+            is ShortcutItem -> BoardArt.drawNativeTile(canvas, item.token, item.icon, x, y, w, h)
         }
     }
 
@@ -1185,7 +1194,7 @@ class BoardLauncherView(context: Context) : View(context) {
     private fun hasBadge(item: BoardItem): Boolean = badgesEnabled && when (item) {
         is AppItem -> BoardNotifications.has(item.app.pkg)
         is FolderItem -> item.apps.any { BoardNotifications.has(it.pkg) }
-        is WidgetItem -> false
+        is WidgetItem, is ShortcutItem -> false
     }
 
     /** Red square notification dot (no count), 2px black edge + inner highlight, top-right overhang. */

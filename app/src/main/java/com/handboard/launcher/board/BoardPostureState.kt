@@ -59,7 +59,7 @@ object BoardPostureState {
         val folders = LinkedHashMap<String, MutableList<String>>()
         for (line in text.split("\n")) {
             when {
-                line.startsWith("a:") || line.startsWith("f:") || line.startsWith("w:") -> order.add(line)
+                line.startsWith("a:") || line.startsWith("f:") || line.startsWith("w:") || line.startsWith("s:") -> order.add(line)
                 line.startsWith("g:") -> folders.getOrPut(line.substring(2)) { ArrayList() }
                 line.startsWith("m:") -> {
                     val cut = line.indexOf('\t')

@@ -36,7 +36,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
     var style: () -> BoardHomeIconStyle.Menu = { BoardHomeIconStyle.Menu() }
 
     /** [own] are extra rows of the place the menu was opened from. */
-    fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList(), own: List<Pair<String, () -> Unit>> = emptyList()) {
+    fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList(), own: List<Pair<String, () -> Unit>> = emptyList(), ownOnly: Boolean = false) {
         hide()
         val scrim = FrameLayout(act)
         scrim.setOnClickListener { hide() }
@@ -77,6 +77,8 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
 
         // the app's own shortcuts (up to 4), then a divider
         val shows = style()
+        if (ownOnly) own.forEach { (label, go) -> row(label) { go() } }            // something that is no app: a shortcut
+        if (!ownOnly) {
         if (shortcuts.isNotEmpty() && shows.shortcuts > 0) {
             shortcuts.take(shows.shortcuts).forEach { (label, go) -> row(label) { go() } }
             val sdiv = View(act); sdiv.setBackgroundColor(Color.BLACK)
@@ -97,6 +99,7 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         panel.addView(div, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { setMargins(dp(8), dp(4), dp(8), dp(4)) })
         row("Uninstall", danger = true) {
             runCatching { act.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
         }
 
         val pw = dp(240)
