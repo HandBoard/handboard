@@ -18,6 +18,7 @@ Live clock + today's calendar glyph, a manageable cream dock, and the full searc
 ## Updates
 Releases: https://github.com/HandBoard/handboard/releases — semantic versioning (feature = minor, fix = patch).
 
+- **v0.47.0 — Icon shapes: circle, squircle, rounded or square** (icon shapes: circle, squircle, rounded or square).
 - **v0.46.0 — Widgets on your home pages, among your apps** (widgets on your home pages, among your apps).
 - **v0.45.0 — Choose rows and columns, and watch your home change** (choose rows and columns, and watch your home change).
 - **v0.44.0 — The app drawer comes up with your finger** (the app drawer comes up with your finger).
