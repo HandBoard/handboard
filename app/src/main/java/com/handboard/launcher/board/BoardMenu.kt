@@ -32,6 +32,8 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
     var onHide: (BoardApp) -> Unit = {}
     var onSelect: (BoardApp) -> Unit = {}
     var onChangeIcon: (BoardApp) -> Unit = {}
+    /** What is shown (Settings, Home icons, Long-press menu). */
+    var style: () -> BoardHomeIconStyle.Menu = { BoardHomeIconStyle.Menu() }
 
     /** [own] are extra rows of the place the menu was opened from. */
     fun show(app: BoardApp, x: Float, y: Float, shortcuts: List<Pair<String, () -> Unit>> = emptyList(), own: List<Pair<String, () -> Unit>> = emptyList()) {
@@ -74,19 +76,20 @@ class BoardMenu(private val act: Activity, private val root: FrameLayout) {
         }
 
         // the app's own shortcuts (up to 4), then a divider
-        if (shortcuts.isNotEmpty()) {
-            shortcuts.take(4).forEach { (label, go) -> row(label) { go() } }
+        val shows = style()
+        if (shortcuts.isNotEmpty() && shows.shortcuts > 0) {
+            shortcuts.take(shows.shortcuts).forEach { (label, go) -> row(label) { go() } }
             val sdiv = View(act); sdiv.setBackgroundColor(Color.BLACK)
             panel.addView(sdiv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { setMargins(dp(8), dp(4), dp(8), dp(4)) })
         }
         row("Open") { app.launch(null) }
         row("Pin to dock") { onPin(app) }
-        row("Select several") { onSelect(app) }
+        if (shows.select) row("Select several") { onSelect(app) }
         row("Rename") { onRename(app) }
         row("Change icon") { onChangeIcon(app) }
         own.forEach { (label, go) -> row(label) { go() } }
         row("Hide app") { onHide(app) }
-        row("App info") {
+        if (shows.info) row("App info") {
             runCatching { act.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
         // hairline divider before the destructive action (classic Mac menu)

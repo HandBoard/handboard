@@ -76,6 +76,7 @@ class BoardLauncherActivity : Activity() {
         prompt = BoardPrompt(this, root)
         view.onAppLongPress = { app, x, y -> menu.show(app, x, y, shortcutsFor(app.pkg)) }
         menu.onRename = { app -> prompt.show("Rename app", app.label) { n -> setCustomLabel(app.pkg, n); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } } }
+        menu.style = { BoardHomeIconStyle.menu(prefs.getBoolean("set:lpShortcuts", true), prefs.getInt("set:lpMax", 4), prefs.getBoolean("set:lpEdit", true), prefs.getBoolean("set:lpInfo", true)) }
         menu.onHide = { app -> setHidden(app.pkg, true); loadApps(); if (index.isOpen) { index.hide(); index.show(allApps) } }
         folder = BoardFolder(this, root)
         folder.onChanged = { saveFolders() }

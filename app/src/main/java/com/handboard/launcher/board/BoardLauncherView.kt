@@ -97,6 +97,8 @@ class BoardLauncherView(context: Context) : View(context) {
     private var labelShadow = true
     private var labelColorOverride = 0      // 0 = use theme ink
     private var labelLines = 2
+    private var labelFont: Typeface? = null    // null = the font of the theme
+    private var jiggles = true                 // icons move a little in edit mode
     private var hapticsOn = true
     private var reduceMotion = false
     private var badgeColorOverride = 0      // 0 = use theme rubric
@@ -137,6 +139,8 @@ class BoardLauncherView(context: Context) : View(context) {
         dockBgOn = p.getBoolean("set:dockBgOn", true)
         homeLocked = p.getBoolean("set:lock", false)
         BoardArt.iconShape = BoardIconShape.parse(p.getString("set:icShape", null))
+        jiggles = p.getBoolean("set:jiggle", true)
+        labelFont = BoardHomeIconStyle.family(p.getString("set:homeLabelFont", null))?.let { Typeface.create(it, Typeface.NORMAL) }
         readGrid(p)
         val pack = BoardIconPackChoice.saved(p.getString(BoardIconPackChoice.KEY, null))
         if (pack != iconPackSaved) { iconPackSaved = pack; onIconPack?.invoke() }
@@ -984,6 +988,7 @@ class BoardLauncherView(context: Context) : View(context) {
         if (pickedUp) drawDragging(canvas, a)
         if (gliding) { if (stillMoving || pickedUp) postInvalidateOnAnimation() else { gliding = false; spots.clear() } }
         widgets?.done()
+        if (edit.isActive && jiggles && !reduceMotion && !homeLocked) postInvalidateOnAnimation()
         if (settling) postInvalidateOnAnimation()
         syncA11y()
     }
@@ -1018,6 +1023,8 @@ class BoardLauncherView(context: Context) : View(context) {
             val fit = BoardLiveSize.scale(iconScale, a.t.toFloat(), a.th.toFloat(), a.pitchX.toFloat(), a.pitch.toFloat(), if (names) 24f else 4f)
             val tw = tw0 * fit; val th = th0 * fit
             val txx = x + (tw0 - tw) / 2f; val tyy = y + (th0 - th) / 2f
+            val turned = edit.isActive && jiggles && !reduceMotion && !homeLocked
+            if (turned) { canvas.save(); canvas.rotate(BoardHomeIconStyle.jiggle(tokenOf(item), android.os.SystemClock.uptimeMillis()), txx + tw / 2f, tyy + th / 2f) }
             val settling = item === tidyItem
             if (settling) {
                 val elapsed = android.os.SystemClock.uptimeMillis() - tidyStart
@@ -1045,6 +1052,7 @@ class BoardLauncherView(context: Context) : View(context) {
             if (a.label > 0 && showLabels) drawLabel(canvas, item.label, x + tw0 / 2f, maxOf(y + th0, tyy + th) + dp(7), dp(a.pitchX - 6))
             if (edit.isActive) drawPickMark(canvas, item, txx, tyy, tw, th)
             else if (hasBadge(item)) drawBadge(canvas, txx + tw, tyy)
+            if (turned) canvas.restore()
             if (record) hits.add(Hit(rect, item, (item as? AppItem)?.app, {}))
         }
     }
@@ -1230,6 +1238,10 @@ class BoardLauncherView(context: Context) : View(context) {
     private val fontScale get() = resources.configuration.fontScale.coerceIn(1f, 1.5f)
 
     private fun drawLabel(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
+        val own = labelFont ?: return drawLabelIn(canvas, name, cx, top, maxW)
+        txt.typeface = own; drawLabelIn(canvas, name, cx, top, maxW); txt.typeface = uiFont
+    }
+    private fun drawLabelIn(canvas: Canvas, name: String, cx: Float, top: Float, maxW: Float) {
         txt.textAlign = Paint.Align.CENTER; txt.textSize = BoardFontScale.scaled(dp(12), fontScale) * labelScale
         val tint = if (labelColorOverride != 0) labelColorOverride else (if (labelBg == "None") BoardKitArt.homeInk() else null) ?: ink
         wrapLabel(name, maxW).take(labelLines).forEachIndexed { i, ln ->

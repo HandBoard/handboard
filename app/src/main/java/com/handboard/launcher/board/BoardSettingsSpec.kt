@@ -58,7 +58,7 @@ object BoardSettingsSpec {
         Row(listOf("Home icons","Long-press menu"), "toggle", "lpNotes", "Show notifications in menu", true),
         Row(listOf("Home icons","Long-press menu"), "toggle", "lpInfo", "Show App info", true),
         Row(listOf("Home icons","Long-press menu"), "toggle", "lpRemove", "Show Remove", true),
-        Row(listOf("Home icons","Long-press menu"), "toggle", "lpEdit", "Show Edit Home Screen", true),
+        Row(listOf("Home icons","Long-press menu"), "toggle", "lpEdit", "Show Select several", true),
         Row(listOf("Home icons","Long-press menu"), "stepper", "lpMax", "Most shortcuts shown", 4, min=1, max=5),
         Row(listOf("Home icons","Icon gestures"), "select", "swUpIcon", "Swipe up on an icon", "Open app shortcuts", opts=listOf("None" to "None","Open app shortcuts" to "Open app shortcuts","Show app info" to "Show app info","Open an app" to "Open an app","Open a shortcut" to "Open a shortcut")),
         Row(listOf("Home icons","Icon gestures"), "select", "swDownIcon", "Swipe down on an icon", "None", opts=listOf("None" to "None","Open app shortcuts" to "Open app shortcuts","Show app info" to "Show app info","Open an app" to "Open an app","Open a shortcut" to "Open a shortcut")),
